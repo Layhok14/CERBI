@@ -119,7 +119,7 @@ def test_dataset_registry_contains_five_official_sources(
             "analytics.fact_fdi_projects",
         ),
         "regulations": (
-            "odc_regulations.csv",
+            "regulations.csv",
             "analytics.dim_regulation",
         ),
     }

@@ -1,0 +1,27 @@
+sector_code,isic_section,sector_name_en,source_taxonomy
+A,A,"Agriculture, forestry and fishing",ISIC
+B,B,Mining and quarrying,ISIC
+C,C,Manufacturing,ISIC
+D,D,"Electricity, gas, steam and air conditioning supply",ISIC
+E,E,"Water supply, sewerage and waste management",ISIC
+F,F,Construction,ISIC
+G,G,"Wholesale and retail trade; repair of motor vehicles",ISIC
+H,H,Transportation and storage,ISIC
+I,I,Accommodation and food service activities,ISIC
+J,J,Information and communication,ISIC
+K,K,Financial and insurance activities,ISIC
+L,L,Real estate activities,ISIC
+M,M,"Professional, scientific and technical activities",ISIC
+N,N,Administrative and support service activities,ISIC
+O,O,Public administration and defence,ISIC
+P,P,Education,ISIC
+Q,Q,Human health and social work activities,ISIC
+R,R,"Arts, entertainment and recreation",ISIC
+S,S,Other service activities,ISIC
+NSSF-AGR,A,Agriculture and Agro-Industry,NSSF
+NSSF-MFG,C,Manufacturing and Garment,NSSF
+NSSF-CON,F,Construction,NSSF
+NSSF-TRD,G,Trade and Retail,NSSF
+NSSF-TOU,I,Tourism and Hospitality,NSSF
+NSSF-FIN,K,Banking and Finance,NSSF
+NSSF-SVC,S,Other Services,NSSF
