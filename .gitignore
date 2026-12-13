@@ -1,0 +1,22 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+infra/certs/*.key
+infra/certs/*.pem
+
+# Python & Tooling
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Raw Data Landing Zone (keep folder structure, ignore extracts)
+data/raw/*
+!data/raw/.gitkeep
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db

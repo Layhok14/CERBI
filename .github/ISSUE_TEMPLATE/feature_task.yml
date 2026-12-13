@@ -1,0 +1,44 @@
+name: Feature / Infrastructure Task
+description: Create a new feature, infrastructure, or integration task following CERBI standards.
+title: "[FEAT]: "
+labels: ["Task"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Task Prefix
+      description: Match the title prefix to the work type.
+      options:
+        - "[FEAT]"
+        - "[INFRA]"
+        - "[INT]"
+        - "[DOC]"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Outline the objective, components to develop, and constraints.
+      value: |
+        Implement ...
+
+        Develop:
+        1. Component A
+        - Detail 1
+        - Detail 2
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Define verifiable conditions required to close this issue.
+      value: |
+        - [ ] Core functionality works as specified.
+        - [ ] Unit/integration tests pass (`uv run pytest`).
+        - [ ] Implementation follows `docs/architecture.md`, `docs/pipeline.md`, and `docs/rules.md`.
+    validations:
+      required: true
