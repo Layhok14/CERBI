@@ -10,7 +10,7 @@ These standards govern our 4-person engineering team across the batch ETL pipeli
 ## 1. Modularity & Service Boundaries
 * **Strict Layer Separation:** Enforce `UI (Streamlit) → Query/Service Layer → Storage/Messaging`. UI pages must never import `requests`, `confluent-kafka`, or raw SQL strings directly.
 * **Workload Isolation:** Keep transactional writes (`PostgreSQL 17`), event streaming (`Kafka + Debezium`), and analytical reads (`ClickHouse`) decoupled. Dashboard filters must never trigger batch ETL jobs.
-* **Headless Execution:** Both the Batch ETL runner (`cerbi.pipeline.runner`) and the CDC consumer (`cerbi.cdc.consumer`) must run independently via CLI and Docker Compose without Streamlit.
+* **Headless Execution:** Both the Batch ETL runner (`cerbi.etl_pipeline.runner`) and the CDC consumer (`cerbi.cdc.consume`) must run independently via CLI and Docker Compose without Streamlit.
 * **No Distributed Compute Overkill:** Use Pandas/Python and ClickHouse SQL for transforms. **Do not** add Apache Spark or Kubernetes during the 2-week scope.
 
 ---
@@ -60,4 +60,4 @@ These standards govern our 4-person engineering team across the batch ETL pipeli
 * **Testing & Load Simulation:**
   * Unit-test Pandera contracts, province/period normalizers, and batch idempotency using offline JSON fixtures in `tests/fixtures/`.
   * Maintain `scripts/simulate_clients.py` to generate realistic bursts of client submissions and explorer events, verifying end-to-end **PostgreSQL WAL → Debezium → Kafka → ClickHouse → Dashboard** latency before final demo.
-* **Reproducible Environment:** Manage Python dependencies with `uv` (`pyproject.toml` + `uv.lock`), lint with `ruff`, and orchestrate PostgreSQL 17, Kafka (KRaft), Debezium Connect, and ClickHouse via `docker-compose.yml`.
+* **Reproducible Environment:** Manage Python dependencies with `uv` (`pyproject.toml` + `uv.lock`), lint with `ruff`, and orchestrate PostgreSQL 17, Kafka (KRaft), Debezium Connect, and ClickHouse via `docker-compose.yaml`.

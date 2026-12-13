@@ -57,7 +57,7 @@ Streamlit Dashboard (Overview, Explorers, & CDC Health Monitor) ◄────�
    * **Apache Kafka (KRaft mode)** buffers event streams without ZooKeeper overhead.
    * **Python CDC Consumer (`confluent-kafka` + `clickhouse-connect`)** batches incoming messages and inserts them into ClickHouse `analytics.cdc_events`.
 3. **Batch ETL Path (Python + Pandera → ClickHouse):**
-   * Admin triggers `cerbi.pipeline.runner` from the Data Management page (or CLI).
+   * Admin triggers `cerbi.etl_pipeline.runner` from the Data Management page (or CLI).
    * Raw JSON/CSV responses are saved unmodified to `data/raw/<dataset>/<timestamp>.{json|csv}`.
    * Pandera validates schema types, non-negative counts, and business keys before loading conformed dimensions (`dim_geography`, `dim_period`, `dim_sector`, `dim_regulation`) and fact tables into ClickHouse.
 4. **Warehouse Serving & Health Monitoring (ClickHouse → Streamlit):**
