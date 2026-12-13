@@ -32,5 +32,6 @@ Note: `cerbi-postgres-connector` requires `application.client_submission` and `a
 - [`Architecture`](./docs/architecture.md)
 - [`Pipeline`](./docs/pipeline.md)
 - [`Rules`](./docs/rules.md)
+- [`Test Options`](./docs/test_options.md)
 - [`Contributing`](./CONTRIBUTING.md)
 
