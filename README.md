@@ -14,6 +14,7 @@ uv sync                     # installs cerbi in editable mode
 docker compose up -d        # starts postgres, clickhouse, kafka, debezium
 ./infra/kafka/create-topic.sh
 ./infra/debezium/register-connector.sh
+uv run --offline python -m cerbi.db.seed  # loads dim_* tables from data/seed/
 ```
 
 Run checks:
