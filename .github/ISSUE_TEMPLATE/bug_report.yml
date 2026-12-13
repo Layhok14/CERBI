@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a reproducible defect in the ETL pipeline, CDC consumer, database, or UI.
+title: "[FIX]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description & Steps to Reproduce
+      description: Explain what failed, which service/dataset was involved, and how to reproduce it.
+      value: |
+        **Service / Module:** (e.g., `etl_pipeline`, `cdc/consume.py`, `ClickHouse`, `Streamlit UI`)
+        **Steps to Reproduce:**
+        1. ...
+        2. ...
+        **Expected vs. Actual Behavior:**
+        - Expected: ...
+        - Actual: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Root cause resolved without corrupting existing ClickHouse/PostgreSQL data.
+        - [ ] Regression test added under `tests/`.
+    validations:
+      required: true
