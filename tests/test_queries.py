@@ -1,0 +1,108 @@
+"""Unit tests for SQL query files and the typed query layer in cerbi.db.queries."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from contextlib import contextmanager
+from unittest.mock import MagicMock
+
+import pytest
+from test_config import REQUIRED_ENV_VARS
+
+
+def _load_queries(monkeypatch: pytest.MonkeyPatch):
+    for key, value in REQUIRED_ENV_VARS.items():
+        monkeypatch.setenv(key, value)
+    if "cerbi.config" in sys.modules:
+        importlib.reload(sys.modules["cerbi.config"])
+    else:
+        importlib.import_module("cerbi.config")
+    if "cerbi.db.queries" in sys.modules:
+        return importlib.reload(sys.modules["cerbi.db.queries"])
+    return importlib.import_module("cerbi.db.queries")
+
+
+def test_all_clickhouse_queries_use_final_deduplication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    ch_files = sorted(queries.QUERIES_DIR.glob("ch_*.sql"))
+    assert len(ch_files) == 8
+
+    for sql_file in ch_files:
+        content = sql_file.read_text(encoding="utf-8")
+        assert "FINAL" in content, f"{sql_file.name} is missing FINAL deduplication"
+
+
+def test_all_postgres_queries_use_bound_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    pg_files = sorted(queries.QUERIES_DIR.glob("pg_*.sql"))
+    assert len(pg_files) == 3
+
+    for sql_file in pg_files:
+        content = sql_file.read_text(encoding="utf-8")
+        assert "%(" in content, f"{sql_file.name} should use %(param)s placeholders"
+
+
+def test_clickhouse_query_helpers_bind_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    fake_result = MagicMock()
+    fake_result.result_rows = [(4,)]
+    fake_result.column_names = ["regulation_count"]
+
+    fake_client = MagicMock()
+    fake_client.query.return_value = fake_result
+
+    kpis = queries.get_overview_kpis(client=fake_client)
+    assert kpis == {"regulation_count": 4}
+    fake_client.close.assert_not_called()
+
+    queries.get_enterprise_stock_by_province(year=2024, province_code="KH-12", client=fake_client)
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"] == {"year": 2024, "province_code": "KH-12"}
+
+    queries.get_cdc_events_feed(limit=0, table_name="client_submission", client=fake_client)
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"]["limit"] == 1
+    assert kwargs["parameters"]["table_name"] == "client_submission"
+
+
+def test_postgres_query_helpers_bind_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    fake_cursor = MagicMock()
+    fake_cursor.fetchone.return_value = {"submission_id": "abc", "province_code": "KH-12"}
+    fake_cursor.fetchall.return_value = [
+        {"run_id": "r1", "dataset_name": "regulations", "status": "SUCCESS"}
+    ]
+
+    @contextmanager
+    def fake_get_cursor(*, commit: bool = False):
+        yield fake_cursor
+
+    monkeypatch.setattr(queries, "get_postgres_cursor", fake_get_cursor)
+
+    created = queries.insert_client_submission(
+        province_code="KH-12",
+        reporting_period="2024",
+        submission_type="activity_report",
+        business_count=5,
+    )
+    assert created["province_code"] == "KH-12"
+
+    event = queries.insert_explorer_event(
+        event_type="filter_query",
+        dataset_key="enterprise_stock",
+        filters={"year": 2024},
+    )
+    assert event["province_code"] == "KH-12"
+
+    history_df = queries.get_pipeline_run_history(dataset_name="regulations", limit=10)
+    assert len(history_df) == 1
+    assert history_df.iloc[0]["status"] == "SUCCESS"
