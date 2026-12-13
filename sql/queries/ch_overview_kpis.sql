@@ -41,6 +41,6 @@ SELECT
         FROM analytics.cdc_events FINAL
     ) AS cdc_event_count,
     (
-        SELECT max(event_ts)
+        SELECT if(count() = 0, NULL, max(event_ts))
         FROM analytics.cdc_events FINAL
     ) AS latest_cdc_event_ts;

@@ -226,4 +226,5 @@ def get_pipeline_run_history(
     with get_postgres_cursor() as cur:
         cur.execute(sql, params)
         rows = cur.fetchall()
-    return pd.DataFrame(rows)
+        columns = [desc.name for desc in cur.description] if cur.description else None
+    return pd.DataFrame(rows, columns=columns)

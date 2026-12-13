@@ -81,6 +81,7 @@ def test_postgres_query_helpers_bind_parameters(
     fake_cursor.fetchall.return_value = [
         {"run_id": "r1", "dataset_name": "regulations", "status": "SUCCESS"}
     ]
+    fake_cursor.description = None
 
     @contextmanager
     def fake_get_cursor(*, commit: bool = False):
@@ -106,3 +107,14 @@ def test_postgres_query_helpers_bind_parameters(
     history_df = queries.get_pipeline_run_history(dataset_name="regulations", limit=10)
     assert len(history_df) == 1
     assert history_df.iloc[0]["status"] == "SUCCESS"
+
+    empty_desc_col = MagicMock()
+    empty_desc_col.name = "run_id"
+    empty_status_col = MagicMock()
+    empty_status_col.name = "status"
+    fake_cursor.fetchall.return_value = []
+    fake_cursor.description = [empty_desc_col, empty_status_col]
+
+    empty_df = queries.get_pipeline_run_history(limit=10)
+    assert empty_df.empty
+    assert list(empty_df.columns) == ["run_id", "status"]
