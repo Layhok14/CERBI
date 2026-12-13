@@ -8,8 +8,28 @@ as historical context.
 - Overall, we have to build one website for dashboard and an admin side.
 
 ## Quick start
+```bash
+cp .env.example .env        # set local POSTGRES_PASSWORD and CLICKHOUSE_PASSWORD
+uv sync                     # installs cerbi in editable mode
+docker compose up -d        # starts postgres, clickhouse, kafka, debezium
+./infra/kafka/create-topic.sh
+./infra/debezium/register-connector.sh
+```
 
+Run checks:
+```bash
+uv run --offline pytest
+uv run --offline ruff check .
+```
+
+If port `5432` is already in use locally, override `POSTGRES_PORT` in `.env` before running `docker compose up -d`.
+
+Note: `cerbi-postgres-connector` requires `application.client_submission` and `application.explorer_event` to exist in PostgreSQL before its replication task enters `RUNNING`.
 
 ## Documents
 - [`Scope`](./docs/scope.md)
+- [`Architecture`](./docs/architecture.md)
+- [`Pipeline`](./docs/pipeline.md)
+- [`Rules`](./docs/rules.md)
+- [`Contributing`](./CONTRIBUTING.md)
 
