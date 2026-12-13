@@ -62,6 +62,12 @@ Check PostgreSQL tables and CDC publication (`cerbi_cdc_pub`):
 docker exec -it cerbi-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt application.*" -c "\dRp+"
 ```
 
+Expected tables: `client_submission`, `explorer_event`, `pipeline_run`, `saved_filter`, `bookmark`. `sql/postgres/003_user_workspace.sql` only runs on a fresh volume; on an existing one, apply it manually:
+
+```bash
+docker exec -i cerbi-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < sql/postgres/003_user_workspace.sql
+```
+
 ## 4. Typed Query Layer (Live DBs)
 
 Read checks via `src/cerbi/db/queries.py`:
