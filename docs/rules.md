@@ -25,7 +25,7 @@ These standards govern our 4-person engineering team across the batch ETL pipeli
 ## 3. Data Pipelines (Batch ETL & Real-Time CDC)
 * **Immutable Raw Landing:** Save untouched DataEF JSON and uploaded CSV files to `data/raw/<dataset>/<ISO8601_timestamp>.{json|csv}` before validation.
 * **Fail-Loud Batch Validation:** Enforce Pandera contracts before loading ClickHouse. Reject malformed schemas or negative counts with clear error logs; preserve `NULL` with SDMX status flags (`FINAL`, `PROVISIONAL`, `SUPPRESSED`, `MISSING`)—never coerce missing values to `0`.
-* **Idempotent Batch Loads:** Use ClickHouse `ReplacingMergeTree(version_ts)` with deterministic business keys on `dim_*` and `fact_*` tables so re-running an extract never inflates counts.
+* **Idempotent Batch Loads:** Use ClickHouse `ReplacingMergeTree(updated_at)` (`ingested_at` for `cdc_events`) with deterministic business keys on `dim_*` and `fact_*` tables so re-running an extract never inflates counts.
 * **Micro-Batched CDC Inserts:** Configure the Python Kafka consumer to flush micro-batches (e.g., every 100–500 messages or 1–2 seconds) into ClickHouse rather than 1-row-per-insert calls, preventing `MergeTree` part fragmentation.
 * **Observability:** Log batch runs in `application.pipeline_run` and expose Kafka consumer status and ClickHouse `cdc_events` row counts on the Admin Data Management page.
 
