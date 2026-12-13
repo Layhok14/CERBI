@@ -1,6 +1,6 @@
 # Contributing to CERBI
 
-Thank you for contributing to the **Cambodia Business Activity Explorer (CERBI)**. 
+Thank you for contributing to **Cambodia Economic and Regulation Business Intelligence (CERBI)**. 
 ## 1. Local Environment Setup
 1. Copy `.env.example` to `.env` and fill in local credentials:
    ```bash

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Project: **CERBI** (Cambodia Business Activity Explorer).
+Project: **CERBI** (Cambodia Economic and Regulation Business Intelligence).
 
 ## Repo Pointers
 

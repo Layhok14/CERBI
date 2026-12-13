@@ -1,7 +1,7 @@
-# Project Scope: Cambodia Business Activity Explorer (`cerbi` v0.2)
+# Project Scope: Cambodia Economic and Regulation Business Intelligence (`cerbi` v0.2)
 
 ## 1. Purpose & Core Idea
-The **Cambodia Business Activity Explorer** unifies official Cambodian economic statistics (DataEF), curated business regulations (Open Development Cambodia), and live client-submitted business activity reports into a single analytical platform.
+**Cambodia Economic and Regulation Business Intelligence (CERBI)** unifies official Cambodian economic statistics (DataEF), curated business regulations (Open Development Cambodia), and live client-submitted business activity reports into a single analytical platform.
 
 By combining official government batch datasets with high-growth client submissions and explorer telemetry, the system demonstrates both **batch dimensional warehousing** and **real-time Change Data Capture (CDC)** within a 2-week, 4-person delivery scope.
 
