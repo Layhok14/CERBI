@@ -1,6 +1,6 @@
 # Data Pipeline Architecture
 
-**Project:** Cambodia Business Activity Explorer (`cerbi`)  
+**Project:** Cambodia Economic and Regulation Business Intelligence (`cerbi`)  
 **Status:** Hybrid Batch + Real-Time CDC Architecture (v0.2) | **Updated:** 13 December 2026
 
 ---
