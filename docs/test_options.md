@@ -19,7 +19,9 @@ Target a single area:
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
+| ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
 
+`tests/fixtures/*.json` hold synthetic values in the CERBI template columns, not real DataEF responses.
 
 ## 2. Docker Infrastructure
 

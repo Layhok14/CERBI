@@ -1,0 +1,18 @@
+{
+  "note": "Synthetic values in the CERBI template columns. Not real DataEF data.",
+  "total": 2,
+  "items": [
+    {
+      "sector": "Manufacturing",
+      "period": "Q1 2024",
+      "approved_projects": 12,
+      "investment_usd_millions": "1,234.5"
+    },
+    {
+      "sector": "Construction",
+      "period": "Q1 2024",
+      "approved_projects": 3,
+      "investment_usd_millions": 10
+    }
+  ]
+}

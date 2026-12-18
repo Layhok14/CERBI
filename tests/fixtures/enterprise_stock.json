@@ -1,0 +1,26 @@
+{
+  "note": "Synthetic values in the CERBI template columns. Not real DataEF data.",
+  "total": 4,
+  "items": [
+    {
+      "province": "Phnom Penh",
+      "period": "2024",
+      "total_enterprises": 500
+    },
+    {
+      "province": "Siemreap",
+      "period": "2024",
+      "total_enterprises": 200
+    },
+    {
+      "province": "ខេត្តកណ្ដាល",
+      "period": "2024",
+      "total_enterprises": 100
+    },
+    {
+      "province": "Total",
+      "period": "2024",
+      "total_enterprises": 800
+    }
+  ]
+}

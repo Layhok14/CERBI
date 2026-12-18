@@ -1,0 +1,16 @@
+{
+  "note": "Synthetic values in the CERBI template columns. Not real DataEF data.",
+  "total": 2,
+  "items": [
+    {
+      "sector": "Construction",
+      "period": "2022",
+      "registered_enterprises": 30
+    },
+    {
+      "sector": "Trade and Retail",
+      "period": "2022",
+      "registered_enterprises": 40
+    }
+  ]
+}
