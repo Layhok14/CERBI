@@ -43,8 +43,7 @@ def test_import_settings_raises_validation_error_when_env_missing(tmp_path) -> N
     clean_env = {
         key: value
         for key, value in os.environ.items()
-        if key not in REQUIRED_ENV_VARS
-        and key not in {"ODC_REGULATIONS_URL", "LOG_LEVEL"}
+        if key not in REQUIRED_ENV_VARS and key not in {"ODC_REGULATIONS_URL", "LOG_LEVEL"}
     }
     result = subprocess.run(
         [sys.executable, "-c", "from cerbi.config import settings"],
@@ -95,9 +94,7 @@ def test_dataset_registry_contains_five_official_sources(
     dataef_sources = [
         ds for ds in registry.values() if ds.source_type == config.SourceType.DATAEF_API
     ]
-    csv_sources = [
-        ds for ds in registry.values() if ds.source_type == config.SourceType.CSV
-    ]
+    csv_sources = [ds for ds in registry.values() if ds.source_type == config.SourceType.CSV]
     assert len(dataef_sources) == 4
     assert len(csv_sources) == 1
 
