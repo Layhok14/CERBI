@@ -132,6 +132,21 @@ def get_regulations(
     )
 
 
+def get_dim_geography(*, client: Client | None = None) -> pd.DataFrame:
+    """Return province codes and names from `dim_geography`."""
+    return _query_clickhouse_df("ch_dim_geography.sql", client=client)
+
+
+def get_dim_sector(*, client: Client | None = None) -> pd.DataFrame:
+    """Return sector codes and names per taxonomy from `dim_sector`."""
+    return _query_clickhouse_df("ch_dim_sector.sql", client=client)
+
+
+def get_dim_period(*, client: Client | None = None) -> pd.DataFrame:
+    """Return the reporting periods available in `dim_period`."""
+    return _query_clickhouse_df("ch_dim_period.sql", client=client)
+
+
 def get_cdc_events_feed(
     limit: int = 100,
     table_name: str | None = None,

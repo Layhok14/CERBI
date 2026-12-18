@@ -28,7 +28,7 @@ def test_all_clickhouse_queries_use_final_deduplication(
 ) -> None:
     queries = _load_queries(monkeypatch)
     ch_files = sorted(queries.QUERIES_DIR.glob("ch_*.sql"))
-    assert len(ch_files) == 8
+    assert len(ch_files) == 11
 
     for sql_file in ch_files:
         content = sql_file.read_text(encoding="utf-8")
