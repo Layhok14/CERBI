@@ -28,7 +28,7 @@ def test_all_clickhouse_queries_use_final_deduplication(
 ) -> None:
     queries = _load_queries(monkeypatch)
     ch_files = sorted(queries.QUERIES_DIR.glob("ch_*.sql"))
-    assert len(ch_files) == 8
+    assert len(ch_files) == 12
 
     for sql_file in ch_files:
         content = sql_file.read_text(encoding="utf-8")
@@ -118,3 +118,14 @@ def test_postgres_query_helpers_bind_parameters(
     empty_df = queries.get_pipeline_run_history(limit=10)
     assert empty_df.empty
     assert list(empty_df.columns) == ["run_id", "status"]
+
+
+def test_table_row_count_binds_database_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    queries = _load_queries(monkeypatch)
+    fake_result = MagicMock(result_rows=[(29,)], column_names=["row_count"])
+    fake_client = MagicMock()
+    fake_client.query.return_value = fake_result
+
+    assert queries.get_table_row_count("analytics.dim_sector", client=fake_client) == 29
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"] == {"database": "analytics", "table": "dim_sector"}
