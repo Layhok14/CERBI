@@ -18,6 +18,7 @@ Target a single area:
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| CDC monitor | `uv run --offline pytest tests/test_cdc_monitor.py` | `src/cerbi/cdc/monitor.py` Debezium status, Kafka lag, idle/dead consumer state, warehouse metrics, offline fallbacks |
 
 ## 2. Docker Infrastructure
 
@@ -103,11 +104,25 @@ docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --max-messages 1
 ```
 
+## 6. CDC Pipeline Health Monitor (Live Services)
+
+Inspect PostgreSQL, Debezium connector/tasks, Kafka consumer-group lag, CDC consumer liveness, and ClickHouse `cdc_events` counts as structured JSON:
+
+```bash
+uv run --offline python -m cerbi.cdc.monitor
+```
+
+Use `--strict` to exit with code `1` when `overall_status` is not `HEALTHY`:
+
+```bash
+uv run --offline python -m cerbi.cdc.monitor --strict --lag-threshold 100
+```
+
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
 
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
-- CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
+- CDC consumer (`src/cerbi/cdc/consume.py`)
 - Client simulator (`scripts/simulate_clients.py`)
 - Streamlit UI (`src/cerbi/ui/components.py`, `src/cerbi/ui/pages/`)
