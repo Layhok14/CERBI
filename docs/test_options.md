@@ -18,6 +18,8 @@ Target a single area:
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
+
 
 ## 2. Docker Infrastructure
 
