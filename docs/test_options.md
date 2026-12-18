@@ -18,6 +18,11 @@ Target a single area:
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
+| ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
+| ETL transform & load | `uv run --offline pytest tests/test_etl_transform_load.py` | `src/cerbi/etl_pipeline/transformers/`, `src/cerbi/etl_pipeline/loaders/`, output contracts against `sql/clickhouse/*.sql` |
+
+ETL tests read the saved DataEF responses in `data/seed/dataef/` and `data/seed/regulations.csv`.
 
 ## 2. Docker Infrastructure
 
@@ -50,7 +55,7 @@ Load ClickHouse dimensions from `data/seed/` (run twice to verify idempotent `Re
 uv run --offline python -m cerbi.db.seed
 ```
 
-Check ClickHouse dimension row counts (expected: `dim_geography=25`, `dim_sector=26`, `dim_regulation=4`, `dim_period=25`):
+Check ClickHouse dimension row counts (expected: `dim_geography=25`, `dim_sector=29`, `dim_regulation=4`, `dim_period=25`):
 
 ```bash
 docker exec -it cerbi-clickhouse clickhouse-client --query "SELECT 'dim_geography', count() FROM analytics.dim_geography FINAL UNION ALL SELECT 'dim_sector', count() FROM analytics.dim_sector FINAL UNION ALL SELECT 'dim_regulation', count() FROM analytics.dim_regulation FINAL UNION ALL SELECT 'dim_period', count() FROM analytics.dim_period FINAL"
@@ -67,6 +72,15 @@ Expected tables: `client_submission`, `explorer_event`, `pipeline_run`, `saved_f
 ```bash
 docker exec -i cerbi-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < sql/postgres/003_user_workspace.sql
 ```
+
+Load the saved official datasets (`data/seed/dataef/*.json`, `data/seed/regulations.csv`) into the `fact_*` tables and `dim_regulation`. Run it twice: counts with `FINAL` must not change.
+
+```bash
+uv run --offline python -m cerbi.etl_pipeline.load_snapshots
+docker exec -it cerbi-clickhouse clickhouse-client --query "SELECT 'fact_business_registrations', count() FROM analytics.fact_business_registrations FINAL UNION ALL SELECT 'fact_enterprise_stock', count() FROM analytics.fact_enterprise_stock FINAL UNION ALL SELECT 'fact_sector_enterprises', count() FROM analytics.fact_sector_enterprises FINAL UNION ALL SELECT 'fact_fdi_projects', count() FROM analytics.fact_fdi_projects FINAL"
+```
+
+Expected: `fact_business_registrations=3`, `fact_enterprise_stock=25`, `fact_sector_enterprises=7`, `fact_fdi_projects=3`.
 
 ## 4. Typed Query Layer (Live DBs)
 

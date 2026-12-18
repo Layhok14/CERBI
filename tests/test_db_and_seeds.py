@@ -107,7 +107,7 @@ def test_build_dim_period_rows_and_load_dimensions(
     counts = seed.load_dimensions(client=fake_client, seed_dir=SEED_DIR)
     assert counts == {
         "dim_geography": 25,
-        "dim_sector": 26,
+        "dim_sector": 29,
         "dim_regulation": 4,
         "dim_period": 25,
     }

@@ -18,10 +18,13 @@ P,P,Education,ISIC
 Q,Q,Human health and social work activities,ISIC
 R,R,"Arts, entertainment and recreation",ISIC
 S,S,Other service activities,ISIC
-NSSF-AGR,A,Agriculture and Agro-Industry,NSSF
-NSSF-MFG,C,Manufacturing and Garment,NSSF
-NSSF-CON,F,Construction,NSSF
-NSSF-TRD,G,Trade and Retail,NSSF
-NSSF-TOU,I,Tourism and Hospitality,NSSF
-NSSF-FIN,K,Banking and Finance,NSSF
+NSSF-GAR,C,Garment Sector,NSSF
+NSSF-HTL,I,Hotels,NSSF
+NSSF-RES,I,Restaurants,NSSF
+NSSF-NGO,S,NGOs,NSSF
 NSSF-SVC,S,Other Services,NSSF
+NSSF-OBS,,Other Businesses,NSSF
+NSSF-OEN,,Other Enterprises,NSSF
+FDI-AGR,A,Agriculture and food processing,FDI
+FDI-GAR,C,Garment,FDI
+FDI-IND,C,Non-garment industries,FDI
