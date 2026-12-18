@@ -71,10 +71,18 @@ def test_output_passes_contract_and_matches_ddl(key: str, lookups: DimensionLook
     assert list(out.columns) == re.findall(r"^\s+(\w+)", body[1], re.M)
 
 
-def test_province_variants_map_and_total_is_excluded(lookups: DimensionLookups) -> None:
+def test_all_provinces_in_saved_data_map_to_unique_codes(lookups: DimensionLookups) -> None:
     out = _transform("enterprise_stock", lookups)
-    assert out["province_code"].tolist() == ["KH-12", "KH-17", "KH-8"]
-    assert out["total_enterprises"].sum() == 800
+    assert len(out) == 25
+    assert set(out["province_code"]) == set(lookups.provinces.values())
+    assert out.loc[out["province_code"] == "KH-17", "total_enterprises"].item() == 10357
+    assert out.loc[out["province_code"] == "KH-22", "total_enterprises"].item() == 484
+
+
+def test_total_row_is_excluded(lookups: DimensionLookups) -> None:
+    out = _transform("sector_enterprises", lookups)
+    assert len(out) == 7
+    assert out["registered_enterprises"].sum() == 3105  # equals the dropped "Total" row
 
 
 def test_aliases_do_not_contradict_dim_geography(lookups: DimensionLookups) -> None:
@@ -86,14 +94,17 @@ def test_aliases_do_not_contradict_dim_geography(lookups: DimensionLookups) -> N
 
 
 def test_sector_taxonomies_are_separate(lookups: DimensionLookups) -> None:
-    assert _transform("sector_enterprises", lookups)["sector_code"].tolist() == [
-        "NSSF-CON",
-        "NSSF-TRD",
-    ]
+    nssf = _transform("sector_enterprises", lookups)
+    assert set(nssf["sector_code"]) <= lookups.dimension_keys("sector_enterprises")
+    assert nssf["period_key"].unique().tolist() == ["2022"]
+
     fdi = _transform("fdi_projects", lookups)
-    assert fdi["sector_code"].tolist() == ["C", "F"]
-    assert fdi["period_key"].tolist() == ["2024-Q1", "2024-Q1"]
-    assert fdi["investment_usd_millions"].tolist() == [1234.5, 10.0]
+    assert fdi["sector_code"].tolist() == ["FDI-AGR", "FDI-IND", "FDI-GAR"]
+    assert fdi["period_key"].unique().tolist() == ["2024-Q1"]
+    assert fdi["investment_usd_millions"].tolist() == [61.4, 231.2, 162.5]
+    assert fdi["approved_projects"].isna().all()
+    assert fdi["unit"].unique().tolist() == ["USD millions"]
+    assert fdi["status_flag"].unique().tolist() == ["FINAL"]
 
 
 def test_unknown_names_are_all_reported(lookups: DimensionLookups) -> None:
@@ -102,14 +113,27 @@ def test_unknown_names_are_all_reported(lookups: DimensionLookups) -> None:
     )
     with pytest.raises(UnknownDimensionError, match="Atlantis.*Narnia"):
         TRANSFORMERS["enterprise_stock"](df, lookups, NOW)
-    df = pd.DataFrame({"period": ["2024", "2031", "soon"], "new_registrations": 1})
+    df = pd.DataFrame(
+        {"business_type": "A", "period": ["2024", "2031", "soon"], "new_registrations": 1}
+    )
     with pytest.raises(UnknownDimensionError, match="2031.*soon"):
         TRANSFORMERS["business_registrations"](df, lookups, NOW)
 
 
-def test_missing_measure_gets_missing_status(lookups: DimensionLookups) -> None:
+def test_registrations_are_summed_by_year(lookups: DimensionLookups) -> None:
     out = _transform("business_registrations", lookups)
-    assert out["status_flag"].tolist() == ["FINAL", "FINAL", "MISSING"]
+    assert out["period_key"].tolist() == ["2022", "2023", "2024"]
+    assert out["new_registrations"].tolist() == [10701, 11506, 9530]
+    # Partnership Company is blank in 2022 and 2023, so those totals are incomplete.
+    assert out["status_flag"].tolist() == ["PROVISIONAL", "PROVISIONAL", "FINAL"]
+
+
+def test_year_without_values_is_missing(lookups: DimensionLookups) -> None:
+    df = pd.DataFrame({"business_type": ["A", "B"], "period": "2024"}, dtype=object)
+    df["new_registrations"] = pd.array([None, None], dtype="Int64")
+    out = TRANSFORMERS["business_registrations"](df, lookups, NOW)
+    assert out["new_registrations"].isna().all()
+    assert out["status_flag"].tolist() == ["MISSING"]
 
 
 def test_variants_of_one_province_fail_output_validation(lookups: DimensionLookups) -> None:
@@ -143,7 +167,8 @@ def test_loader_sends_one_batch_of_plain_python_values(lookups: DimensionLookups
     table, rows = client.insert.call_args.args
     assert table == "analytics.fact_business_registrations"
     assert client.insert.call_args.kwargs["column_names"] == list(out.columns)
-    assert rows[2][:3] == ["2024", 2024, None]
+    assert rows[2][:3] == ["2024", 2024, 9530]
+    assert rows[0][4] == "PROVISIONAL"
     assert rows[0][-1] == NOW
     client.close.assert_not_called()
 

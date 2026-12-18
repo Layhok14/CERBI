@@ -147,6 +147,17 @@ def get_dim_period(*, client: Client | None = None) -> pd.DataFrame:
     return _query_clickhouse_df("ch_dim_period.sql", client=client)
 
 
+def get_table_row_count(table: str, *, client: Client | None = None) -> int:
+    """Return the `FINAL` row count of a warehouse table, e.g. `analytics.dim_sector`."""
+    database, _, name = table.rpartition(".")
+    df = _query_clickhouse_df(
+        "ch_table_row_count.sql",
+        parameters={"database": database or "analytics", "table": name},
+        client=client,
+    )
+    return int(df["row_count"].iloc[0])
+
+
 def get_cdc_events_feed(
     limit: int = 100,
     table_name: str | None = None,

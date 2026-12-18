@@ -31,13 +31,14 @@ PROVINCE_ALIASES: Final[dict[str, str]] = {
     "Stueng Treng": "KH-19",
     "Otdar Meanchey": "KH-22",
     "Oddar Mean Chey": "KH-22",
+    "Oddor Meanchey": "KH-22",
     "Tbong Khmum": "KH-25",
     "Tboung Khmom": "KH-25",
 }
 
 # Source sector label -> `sector_code`, per taxonomy. Add labels only after the team agrees
 # on the mapping; an unknown label stops the run.
-SECTOR_ALIASES: Final[dict[str, dict[str, str]]] = {"NSSF": {}, "ISIC": {}}
+SECTOR_ALIASES: Final[dict[str, dict[str, str]]] = {"NSSF": {}, "ISIC": {}, "FDI": {}}
 
 TOTAL_LABELS: Final = frozenset({"total", "grand total", "national total", "សរុប", "សរុបរួម"})
 
@@ -120,7 +121,7 @@ class DimensionLookups:
         mappings = {
             "enterprise_stock": self.provinces,
             "sector_enterprises": self.sectors.get("NSSF", {}),
-            "fdi_projects": self.sectors.get("ISIC", {}),
+            "fdi_projects": self.sectors.get("FDI", {}),
         }
         return frozenset(mappings.get(dataset_key, {}).values())
 

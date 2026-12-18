@@ -15,7 +15,11 @@ import pandas as pd
 import pandera.pandas as pa
 
 from cerbi.etl_pipeline.errors import EtlError
-from cerbi.etl_pipeline.validators.schemas import COLUMN_ALIASES, SOURCE_SCHEMAS
+from cerbi.etl_pipeline.validators.schemas import (
+    COLUMN_ALIASES,
+    COLUMN_DEFAULTS,
+    SOURCE_SCHEMAS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,19 +73,22 @@ def validate_source(dataset_key: str, df: pd.DataFrame) -> ValidationResult:
     """Check extracted records and return them with template columns and parsed numbers."""
     schema = SOURCE_SCHEMAS[dataset_key]
     prepared = _prepare(dataset_key, df, schema)
-    result = _run(dataset_key, schema, prepared, received=list(df.columns))
+    result = _run(dataset_key, schema, prepared, received=list(df.columns), extracted=len(df))
     typed = result.data.copy()
     for name, column in schema.columns.items():
         if (kind := _number_kind(column)) is not None:
+            if name not in typed:  # optional measure the source does not publish
+                typed[name] = None
             typed[name] = typed[name].astype("Int64" if kind == "int" else "Float64")
-    return ValidationResult(typed, len(df), len(df), 0)
+    return ValidationResult(typed, len(df), len(prepared), 0)
 
 
 def validate_output(
     dataset_key: str, schema: pa.DataFrameSchema, df: pd.DataFrame
 ) -> ValidationResult:
     """Check transformed rows against the warehouse contract before loading."""
-    return _run(dataset_key, schema, df.reset_index(drop=True), received=list(df.columns))
+    df = df.reset_index(drop=True)
+    return _run(dataset_key, schema, df, received=list(df.columns), extracted=len(df))
 
 
 def _number_kind(column: pa.Column) -> str | None:
@@ -120,6 +127,17 @@ def _prepare(dataset_key: str, df: pd.DataFrame, schema: pa.DataFrameSchema) -> 
             for value in df.iloc[:, position].tolist()
         ]
         prepared[name] = pd.Series(values, index=prepared.index, dtype=object)
+
+    # Rows with no value in any used column carry no data (DataEF pads some tables).
+    if len(prepared.columns):
+        blank = prepared.isna().all(axis=1)
+        if blank.any():
+            logger.warning("%s: skipped %d empty row(s)", dataset_key, int(blank.sum()))
+            prepared = prepared[~blank]
+
+    for name, value in COLUMN_DEFAULTS.get(dataset_key, {}).items():
+        if name not in prepared:
+            prepared[name] = pd.Series(value, index=prepared.index, dtype=object)
     return prepared
 
 
@@ -155,19 +173,30 @@ def _parse_number(value: Any, *, whole: bool) -> Any:
 
 
 def _run(
-    dataset_key: str, schema: pa.DataFrameSchema, df: pd.DataFrame, *, received: list[Any]
+    dataset_key: str,
+    schema: pa.DataFrameSchema,
+    df: pd.DataFrame,
+    *,
+    received: list[Any],
+    extracted: int,
 ) -> ValidationResult:
-    if df.empty and not len(df):
-        raise _reject_all(dataset_key, df, [ValidationFailure("*", "dataset has no rows")])
+    if not len(df):
+        failure = ValidationFailure("*", "dataset has no rows")
+        result = ValidationResult(df, extracted, 0, 0, (failure,))
+        raise DataValidationError(dataset_key, result)
     try:
         validated = schema.validate(df, lazy=True)
     except pa.errors.SchemaErrors as exc:
-        raise _to_error(dataset_key, df, exc.failure_cases, received) from exc
-    return ValidationResult(validated, len(df), len(df), 0)
+        raise _to_error(dataset_key, df, exc.failure_cases, received, extracted) from exc
+    return ValidationResult(validated, extracted, len(df), 0)
 
 
 def _to_error(
-    dataset_key: str, df: pd.DataFrame, cases: pd.DataFrame, received: list[Any]
+    dataset_key: str,
+    df: pd.DataFrame,
+    cases: pd.DataFrame,
+    received: list[Any],
+    extracted: int,
 ) -> DataValidationError:
     failures: list[ValidationFailure] = []
     bad_rows: set[int] = set()
@@ -192,5 +221,5 @@ def _to_error(
             ValidationFailure(str(case["column"]), rule, row + 1, str(case["failure_case"]))
         )
     rejected = len(df) if whole_batch else len(bad_rows)
-    result = ValidationResult(df, len(df), len(df) - rejected, rejected, tuple(failures))
+    result = ValidationResult(df, extracted, len(df) - rejected, rejected, tuple(failures))
     return DataValidationError(dataset_key, result)

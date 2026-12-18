@@ -12,14 +12,28 @@ import pandera.pandas as pa
 STATUS_FLAGS: Final = ("FINAL", "PROVISIONAL", "SUPPRESSED", "MISSING")
 
 # Source field name -> template column, per dataset. Names are compared after trimming,
-# lowercasing, and replacing spaces with underscores. The DataEF field names are not
-# confirmed yet: add them here once a real response is available.
+# lowercasing, and replacing spaces with underscores. DataEF names come from the
+# responses saved in `data/seed/dataef/` on 2026-12-18.
 COLUMN_ALIASES: Final[dict[str, dict[str, str]]] = {
-    "business_registrations": {},
-    "enterprise_stock": {},
-    "sector_enterprises": {},
-    "fdi_projects": {},
+    "business_registrations": {
+        "new_business_registration": "business_type",
+        "number_of_registration": "new_registrations",
+        "year": "period",
+    },
+    "enterprise_stock": {
+        "capital_province_en": "province",
+        "number_of_enterprises": "total_enterprises",
+    },
+    "sector_enterprises": {"sectors": "sector", "enterprises": "registered_enterprises"},
+    "fdi_projects": {"value": "investment_usd_millions"},
     "regulations": {},
+}
+
+# Period used when a source has no period column: the single period in the dataset's
+# `coverage` in `DATASET_REGISTRY`.
+COLUMN_DEFAULTS: Final[dict[str, dict[str, str]]] = {
+    "enterprise_stock": {"period": "2024"},
+    "sector_enterprises": {"period": "2022"},
 }
 
 
@@ -39,7 +53,7 @@ def _text(*, nullable: bool = False, required: bool = True, checks: Any = None) 
     return pa.Column(object, checks, nullable=nullable, required=required)
 
 
-def _measure(*, whole: bool = True) -> pa.Column:
+def _measure(*, whole: bool = True, required: bool = True) -> pa.Column:
     kind = int if whole else (int, float)
     return pa.Column(
         object,
@@ -56,6 +70,7 @@ def _measure(*, whole: bool = True) -> pa.Column:
             ),
         ],
         nullable=True,
+        required=required,
         metadata={"number": "int" if whole else "float"},
     )
 
@@ -72,8 +87,13 @@ def _iso_date() -> pa.Column:
 
 
 business_registrations_schema = pa.DataFrameSchema(
-    {"period": _text(), "new_registrations": _measure(), "status_flag": _status()},
-    unique=["period"],
+    {
+        "business_type": _text(),
+        "period": _text(),
+        "new_registrations": _measure(),
+        "status_flag": _status(),
+    },
+    unique=["business_type", "period"],
 )
 
 enterprise_stock_schema = pa.DataFrameSchema(
@@ -100,7 +120,8 @@ fdi_projects_schema = pa.DataFrameSchema(
     {
         "sector": _text(),
         "period": _text(),
-        "approved_projects": _measure(),
+        # The DataEF FDI dataset reports investment value only, not a project count.
+        "approved_projects": _measure(required=False),
         "investment_usd_millions": _measure(whole=False),
         "status_flag": _status(),
     },

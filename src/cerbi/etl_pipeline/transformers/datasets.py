@@ -24,11 +24,27 @@ logger = logging.getLogger(__name__)
 def transform_business_registrations(
     df: pd.DataFrame, lookups: DimensionLookups, updated_at: datetime
 ) -> pd.DataFrame:
-    """Map annual registrations to `fact_business_registrations`."""
-    df = _drop_totals("business_registrations", df, "period")
+    """Sum registrations by company type into one annual row of `fact_business_registrations`.
+
+    A year where some company types are blank keeps the sum of the published types and is
+    flagged PROVISIONAL, because its total is incomplete. A year with no values is MISSING.
+    """
+    df = _drop_totals("business_registrations", df, "business_type")
+    by_year = df.groupby("period", sort=True)["new_registrations"]
+    totals = by_year.sum(min_count=1)
+    partial = by_year.apply(lambda values: bool(values.isna().any() and values.notna().any()))
+    annual = pd.DataFrame(
+        {
+            "period": pd.Series(list(totals.index), dtype=object),
+            "new_registrations": pd.array(list(totals), dtype="Int64"),
+            "status_flag": pd.Series(
+                ["PROVISIONAL" if partial[p] else None for p in totals.index], dtype=object
+            ),
+        }
+    )
     return _build_fact(
         "business_registrations",
-        df,
+        annual,
         lookups,
         updated_at,
         measures=["new_registrations"],
@@ -71,7 +87,7 @@ def transform_sector_enterprises(
 def transform_fdi_projects(
     df: pd.DataFrame, lookups: DimensionLookups, updated_at: datetime
 ) -> pd.DataFrame:
-    """Map approved FDI projects by ISIC sector to `fact_fdi_projects`."""
+    """Map approved FDI investment by DataEF FDI sector to `fact_fdi_projects`."""
     df = _drop_totals("fdi_projects", df, "sector")
     return _build_fact(
         "fdi_projects",
@@ -79,8 +95,9 @@ def transform_fdi_projects(
         lookups,
         updated_at,
         measures=["approved_projects", "investment_usd_millions"],
-        unit="projects",
-        dimension=("sector_code", _map_names(df["sector"], lookups.sectors["ISIC"], "sector")),
+        primary="investment_usd_millions",
+        unit="USD millions",
+        dimension=("sector_code", _map_names(df["sector"], lookups.sectors["FDI"], "sector")),
     )
 
 
@@ -121,6 +138,7 @@ def _build_fact(
     *,
     measures: list[str],
     unit: str,
+    primary: str | None = None,
     dimension: tuple[str, list[str]] | None = None,
 ) -> pd.DataFrame:
     periods = _map_periods(df["period"], lookups)
@@ -135,7 +153,7 @@ def _build_fact(
     out["unit"] = pd.Series(unit, index=df.index, dtype=object)
     status = _status(df)
     # A published number may be provisional, but a blank one is never FINAL.
-    blank = df[measures].isna().any(axis=1) & (status != "SUPPRESSED")
+    blank = df[primary or measures[0]].isna() & (status != "SUPPRESSED")
     out["status_flag"] = status.mask(blank, "MISSING")
     source_id = DATASET_REGISTRY[dataset_key].source_id
     out["source_dataset"] = pd.Series(source_id, index=df.index, dtype=object)
