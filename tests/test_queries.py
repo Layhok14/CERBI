@@ -118,3 +118,96 @@ def test_postgres_query_helpers_bind_parameters(
     empty_df = queries.get_pipeline_run_history(limit=10)
     assert empty_df.empty
     assert list(empty_df.columns) == ["run_id", "status"]
+
+
+def _fake_ch_client(rows: list[tuple], columns: list[str]) -> MagicMock:
+    fake_result = MagicMock()
+    fake_result.result_rows = rows
+    fake_result.column_names = columns
+    fake_client = MagicMock()
+    fake_client.query.return_value = fake_result
+    return fake_client
+
+
+def test_regulations_sql_filters_are_bound_and_case_insensitive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    sql = queries.load_sql("ch_regulations.sql")
+
+    for placeholder in (
+        "{start_year:UInt16}",
+        "{end_year:UInt16}",
+        "{keyword:String}",
+        "{regulation_types:Array(String)}",
+        "{issuing_bodies:Array(String)}",
+    ):
+        assert placeholder in sql
+    assert "positionCaseInsensitiveUTF8(title" in sql
+    assert "positionCaseInsensitiveUTF8(summary" in sql
+    assert "lowerUTF8(toString(regulation_type))" in sql
+    assert "lowerUTF8(toString(issuing_body))" in sql
+    assert "%(" not in sql and "{0}" not in sql
+
+
+def test_get_regulations_normalizes_filter_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    fake_client = _fake_ch_client([], [])
+
+    queries.get_regulations(
+        start_year=2023,
+        end_year=2019,
+        keyword="  Investment ",
+        regulation_types=[" LAW ", "Prakas", "law", ""],
+        issuing_bodies=["Ministry of Commerce"],
+        client=fake_client,
+    )
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"] == {
+        "start_year": 2019,
+        "end_year": 2023,
+        "keyword": "Investment",
+        "regulation_types": ["law", "prakas"],
+        "issuing_bodies": ["ministry of commerce"],
+    }
+
+    queries.get_regulations(client=fake_client)
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"]["keyword"] == ""
+    assert kwargs["parameters"]["regulation_types"] == []
+    assert kwargs["parameters"]["issuing_bodies"] == []
+
+
+def test_get_regulations_keeps_columns_on_empty_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    # clickhouse-connect returns no column names when a query matches no rows.
+    df = queries.get_regulations(keyword="zzz", client=_fake_ch_client([], []))
+    assert df.empty
+    assert list(df.columns) == list(queries.REGULATION_COLUMNS)
+
+
+def test_get_regulation_filter_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    queries = _load_queries(monkeypatch)
+    columns = ["regulation_id", "regulation_type", "issuing_body", "effective_year"]
+    rows = [
+        ("A", "Law", "King of the Kingdom of Cambodia", 2005),
+        ("B", "Sub-Decree", "Royal Government of Cambodia", 2022),
+        ("C", "Royal Decree", "King of the Kingdom of Cambodia", None),
+    ]
+    options = queries.get_regulation_filter_options(client=_fake_ch_client(rows, columns))
+
+    assert options["regulation_types"] == ["Law", "Sub-Decree", "Prakas", "Royal Decree"]
+    assert options["issuing_bodies"] == [
+        "King of the Kingdom of Cambodia",
+        "Royal Government of Cambodia",
+    ]
+    assert (options["min_year"], options["max_year"], options["total"]) == (2005, 2022, 3)
+
+    empty = queries.get_regulation_filter_options(client=_fake_ch_client([], []))
+    assert empty["regulation_types"] == ["Law", "Sub-Decree", "Prakas"]
+    assert empty["issuing_bodies"] == []
+    assert empty["min_year"] is None and empty["total"] == 0
