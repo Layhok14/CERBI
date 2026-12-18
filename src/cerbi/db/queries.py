@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -154,6 +156,33 @@ def get_cdc_events_feed(
 def get_cdc_event_summary(*, client: Client | None = None) -> pd.DataFrame:
     """Return deduplicated CDC event counts grouped by source table and operation."""
     return _query_clickhouse_df("ch_cdc_event_summary.sql", client=client)
+
+
+CDC_ARRIVAL_COLUMNS: tuple[str, ...] = ("matched_id", "first_ingested_at", "event_rows")
+
+
+def get_cdc_arrivals_for_ids(
+    ids: Iterable[str],
+    since: datetime,
+    *,
+    client: Client | None = None,
+) -> pd.DataFrame:
+    """Return which PostgreSQL row IDs have reached `analytics.cdc_events`.
+
+    One row per matched ID with its first `ingested_at` and number of CDC rows. An ID
+    matches on `event_id` or inside the raw Debezium payload. Unmatched IDs are absent.
+    """
+    id_list = sorted({str(value).strip().lower() for value in ids if str(value).strip()})
+    if not id_list:
+        return pd.DataFrame(columns=list(CDC_ARRIVAL_COLUMNS))
+    since_utc = since.astimezone(UTC) if since.tzinfo else since.replace(tzinfo=UTC)
+    df = _query_clickhouse_df(
+        "ch_cdc_simulation_verify.sql",
+        parameters={"ids": id_list, "since": since_utc},
+        client=client,
+    )
+    # clickhouse-connect returns no column names when nothing matches.
+    return df if not df.empty else pd.DataFrame(columns=list(CDC_ARRIVAL_COLUMNS))
 
 
 # ---------------------------------------------------------------------------

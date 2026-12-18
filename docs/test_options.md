@@ -18,6 +18,7 @@ Target a single area:
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
 
 ## 2. Docker Infrastructure
 
@@ -103,11 +104,37 @@ docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --max-messages 1
 ```
 
+## 6. Client Traffic Simulator & End-to-End CDC Check
+
+`scripts/simulate_clients.py` inserts realistic `client_submission` and `explorer_event` rows (provinces, ISIC sections, and periods from `data/seed/`, Pydantic-validated, `source_channel = 'simulator'`) through `src/cerbi/db/queries.py`.
+
+Offline preview (writes nothing):
+
+```bash
+uv run --offline python scripts/simulate_clients.py --count 5 --dry-run --seed 42
+```
+
+Insert into PostgreSQL only (needs `postgres` running):
+
+```bash
+uv run --offline python scripts/simulate_clients.py --count 20
+```
+
+Full CDC check (needs PostgreSQL, Debezium connector RUNNING, Kafka, ClickHouse, and the CDC consumer `cerbi.cdc.consume` running). Waits until every inserted row appears in `analytics.cdc_events`, matched by row ID in `event_id` or the raw Debezium payload, then prints latency:
+
+```bash
+uv run --offline python scripts/simulate_clients.py --count 20 --verify
+uv run --offline python scripts/simulate_clients.py --count 50 --interval 0.2 --verify --timeout 120
+```
+
+Expected: `PASS: all 20 records reached analytics.cdc_events (0 dropped).` Exit codes: `0` pass, `1` an insert failed, `2` records missing from `cdc_events` after `--timeout`, `130` interrupted. Then check that the CDC monitor (`src/cerbi/cdc/monitor.py`) shows the new event counts and near-zero consumer lag.
+
+Other flags: `--submission-share` (default `0.4`), `--seed` (repeatable traffic), `--poll-interval` (default `1`s). Remove simulated rows afterwards with `DELETE FROM application.client_submission WHERE source_channel = 'simulator';` (explorer events carry `"source": "simulator"` in `filters`).
+
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
 
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
 - CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
-- Client simulator (`scripts/simulate_clients.py`)
 - Streamlit UI (`src/cerbi/ui/components.py`, `src/cerbi/ui/pages/`)
