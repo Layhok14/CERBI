@@ -18,6 +18,7 @@ Target a single area:
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| Regulation Explorer | `uv run --offline pytest tests/test_regulation_explorer.py` | `src/cerbi/ui/pages/3_regulation_explorer.py` (headless `AppTest`, mocked queries), no raw SQL or forbidden imports in `src/cerbi/ui/` |
 
 ## 2. Docker Infrastructure
 
@@ -68,6 +69,13 @@ Expected tables: `client_submission`, `explorer_event`, `pipeline_run`, `saved_f
 docker exec -i cerbi-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < sql/postgres/003_user_workspace.sql
 ```
 
+`sql/clickhouse/003_regulation_metadata.sql` (adds `regulation_type`, `document_ref`, `issuing_body`, `implementing_body`, `compliance_highlights` to `dim_regulation`) also only runs on a fresh volume. On an existing one, apply it, then re-run the seed loader:
+
+```bash
+docker exec -i cerbi-clickhouse clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery < sql/clickhouse/003_regulation_metadata.sql
+uv run --offline python -m cerbi.db.seed
+```
+
 ## 4. Typed Query Layer (Live DBs)
 
 Read checks via `src/cerbi/db/queries.py`:
@@ -77,6 +85,8 @@ uv run --offline python -c "
 from cerbi.db import queries
 print('KPIs:', queries.get_overview_kpis())
 print('Regulations:\n', queries.get_regulations())
+print('Regulation search:\n', queries.get_regulations(keyword='INVEST', regulation_types=['law']))
+print('Regulation filters:', queries.get_regulation_filter_options())
 print('Pipeline history:\n', queries.get_pipeline_run_history())
 print('CDC summary:\n', queries.get_cdc_event_summary())
 "
@@ -103,6 +113,16 @@ docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --max-messages 1
 ```
 
+## 6. Regulation Explorer Page (Live ClickHouse)
+
+Requires the seeded `dim_regulation` from section 3. Run from the repo root so `.streamlit/config.toml` applies:
+
+```bash
+uv run --offline streamlit run src/cerbi/ui/pages/3_regulation_explorer.py
+```
+
+Check: 4 detail cards with dates, document refs, compliance highlights, and an ODC source button each; keyword `INVEST` (any case) returns only the Law on Investment; an unmatched keyword shows the empty state and **Reset Filters** restores all records.
+
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
@@ -110,4 +130,4 @@ Update this file with test commands once these stubs are implemented:
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
 - CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
 - Client simulator (`scripts/simulate_clients.py`)
-- Streamlit UI (`src/cerbi/ui/components.py`, `src/cerbi/ui/pages/`)
+- Streamlit UI pages other than Regulation Explorer (`src/cerbi/ui/pages/`) and the multipage entry point

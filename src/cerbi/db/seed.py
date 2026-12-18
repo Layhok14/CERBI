@@ -31,6 +31,11 @@ def _parse_optional_int(value: str) -> int | None:
     return int(stripped) if stripped else None
 
 
+def _parse_pipe_list(value: str) -> list[str]:
+    """Split a `|`-separated seed cell into trimmed, non-empty items."""
+    return [item.strip() for item in value.split("|") if item.strip()]
+
+
 def build_dim_period_rows(
     start_year: int = 2005,
     end_year: int = 2025,
@@ -138,10 +143,15 @@ def load_dimensions(
                 row["title"].strip(),
                 row["short_name"].strip(),
                 row["category"].strip(),
+                row["regulation_type"].strip(),
+                row["document_ref"].strip(),
+                row["issuing_body"].strip(),
+                row["implementing_body"].strip(),
                 _parse_iso_date(row["promulgated_date"]),
                 _parse_iso_date(row["effective_date"]),
                 _parse_optional_int(row["effective_year"]),
                 row["summary"].strip(),
+                _parse_pipe_list(row["compliance_highlights"]),
                 row["source_url"].strip(),
                 row["status_flag"].strip(),
                 now_utc,
@@ -156,10 +166,15 @@ def load_dimensions(
                 "title",
                 "short_name",
                 "category",
+                "regulation_type",
+                "document_ref",
+                "issuing_body",
+                "implementing_body",
                 "promulgated_date",
                 "effective_date",
                 "effective_year",
                 "summary",
+                "compliance_highlights",
                 "source_url",
                 "status_flag",
                 "updated_at",
