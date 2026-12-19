@@ -4,14 +4,10 @@ Commands for testing each implemented part of the CERBI pipeline. Keep this file
 
 ## 1. Unit Tests & Lint (Offline)
 
-No Docker services required. Runs mocked unit tests and lint checks.
-
 ```bash
 uv run --offline pytest
 uv run --offline ruff check .
 ```
-
-Target a single area:
 
 | Area | Command | Covers |
 |------|---------|--------|
@@ -24,34 +20,29 @@ Target a single area:
 
 ETL tests read the saved DataEF responses in `data/seed/dataef/` and `data/seed/regulations.csv`.
 
-## 2. Docker Infrastructure
+## 2. Local Infrastructure
 
-Requires `.env` copied from `.env.example` with `POSTGRES_PASSWORD` and `CLICKHOUSE_PASSWORD` set.
+Requires `.env` copied from `.env.example`.
 
 ```bash
 docker compose up -d
-docker compose ps
-```
-
-Verify Kafka topics and Debezium connector:
-
-```bash
 ./infra/kafka/create-topic.sh
 ./infra/debezium/register-connector.sh
 curl -s http://localhost:8083/connectors/cerbi-postgres-connector/status
 ```
 
-Verify DB client health checks:
+Verify DB connections:
 
 ```bash
 uv run --offline python -c "from cerbi.db.postgres import check_postgres_health; from cerbi.db.clickhouse import check_clickhouse_health; print('pg:', check_postgres_health(), 'ch:', check_clickhouse_health())"
 ```
 
-## 3. Schemas & Seed Loader (Live DBs)
+## 3. Migrations & Seed Loader (Live DBs)
 
-Load ClickHouse dimensions from `data/seed/` (run twice to verify idempotent `ReplacingMergeTree` behavior with `FINAL`):
+Run after `git pull` when `sql/postgres/` or `sql/clickhouse/` changes. Safe to re-run on existing volumes (reads `.env` automatically; no manual `docker exec` needed).
 
 ```bash
+uv run --offline python -m cerbi.db.migrate
 uv run --offline python -m cerbi.db.seed
 ```
 
@@ -84,19 +75,21 @@ Expected: `fact_business_registrations=3`, `fact_enterprise_stock=25`, `fact_sec
 
 ## 4. Typed Query Layer (Live DBs)
 
-Read checks via `src/cerbi/db/queries.py`:
+Read checks:
 
 ```bash
 uv run --offline python -c "
 from cerbi.db import queries
 print('KPIs:', queries.get_overview_kpis())
-print('Regulations:\n', queries.get_regulations())
-print('Pipeline history:\n', queries.get_pipeline_run_history())
-print('CDC summary:\n', queries.get_cdc_event_summary())
+print('Regulations:', len(queries.get_regulations()))
+print('Search:', queries.get_regulations(keyword='INVEST', regulation_types=['law'])['regulation_id'].tolist())
+print('Filters:', queries.get_regulation_filter_options())
+print('Pipeline runs:', len(queries.get_pipeline_run_history()))
+print('CDC summary:', queries.get_cdc_event_summary())
 "
 ```
 
-Write checks (inserts real rows into PostgreSQL and emits Debezium CDC events):
+Write check (inserts into PostgreSQL and emits Debezium CDC events):
 
 ```bash
 uv run --offline python -c "
@@ -106,9 +99,7 @@ print(queries.insert_explorer_event(event_type='filter_query', dataset_key='ente
 "
 ```
 
-## 5. Debezium → Kafka CDC Stream
-
-After inserting a row via section 4, confirm the event is published to Kafka (replace `cerbi` if `CDC_TOPIC_PREFIX` differs):
+Confirm event reached Kafka (replace `cerbi` if `CDC_TOPIC_PREFIX` differs):
 
 ```bash
 docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
@@ -117,6 +108,16 @@ docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --max-messages 1
 ```
 
+## 5. Regulation Explorer Page (Live ClickHouse)
+
+Requires seeded `dim_regulation` (section 3).
+
+```bash
+uv run --offline streamlit run src/cerbi/ui/pages/3_regulation_explorer.py
+```
+
+Check: 4 detail cards with ODC source links; keyword `INVEST` returns only Law on Investment; unmatched keyword shows empty state and **Reset Filters** restores all records.
+
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
@@ -124,4 +125,4 @@ Update this file with test commands once these stubs are implemented:
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
 - CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
 - Client simulator (`scripts/simulate_clients.py`)
-- Streamlit UI (`src/cerbi/ui/components.py`, `src/cerbi/ui/pages/`)
+- Streamlit UI pages other than Regulation Explorer (`src/cerbi/ui/pages/`) and the multipage entry point
