@@ -4,14 +4,10 @@ Commands for testing each implemented part of the CERBI pipeline. Keep this file
 
 ## 1. Unit Tests & Lint (Offline)
 
-No Docker services required. Runs mocked unit tests and lint checks.
-
 ```bash
 uv run --offline pytest
 uv run --offline ruff check .
 ```
-
-Target a single area:
 
 | Area | Command | Covers |
 |------|---------|--------|
@@ -19,39 +15,39 @@ Target a single area:
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
 | Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
+| ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
+| ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
+| ETL transform & load | `uv run --offline pytest tests/test_etl_transform_load.py` | `src/cerbi/etl_pipeline/transformers/`, `src/cerbi/etl_pipeline/loaders/`, output contracts against `sql/clickhouse/*.sql` |
 
-## 2. Docker Infrastructure
+ETL tests read the saved DataEF responses in `data/seed/dataef/` and `data/seed/regulations.csv`.
 
-Requires `.env` copied from `.env.example` with `POSTGRES_PASSWORD` and `CLICKHOUSE_PASSWORD` set.
+## 2. Local Infrastructure
+
+Requires `.env` copied from `.env.example`.
 
 ```bash
 docker compose up -d
-docker compose ps
-```
-
-Verify Kafka topics and Debezium connector:
-
-```bash
 ./infra/kafka/create-topic.sh
 ./infra/debezium/register-connector.sh
 curl -s http://localhost:8083/connectors/cerbi-postgres-connector/status
 ```
 
-Verify DB client health checks:
+Verify DB connections:
 
 ```bash
 uv run --offline python -c "from cerbi.db.postgres import check_postgres_health; from cerbi.db.clickhouse import check_clickhouse_health; print('pg:', check_postgres_health(), 'ch:', check_clickhouse_health())"
 ```
 
-## 3. Schemas & Seed Loader (Live DBs)
+## 3. Migrations & Seed Loader (Live DBs)
 
-Load ClickHouse dimensions from `data/seed/` (run twice to verify idempotent `ReplacingMergeTree` behavior with `FINAL`):
+Run after `git pull` when `sql/postgres/` or `sql/clickhouse/` changes. Safe to re-run on existing volumes (reads `.env` automatically; no manual `docker exec` needed).
 
 ```bash
+uv run --offline python -m cerbi.db.migrate
 uv run --offline python -m cerbi.db.seed
 ```
 
-Check ClickHouse dimension row counts (expected: `dim_geography=25`, `dim_sector=26`, `dim_regulation=4`, `dim_period=25`):
+Check ClickHouse dimension row counts (expected: `dim_geography=25`, `dim_sector=29`, `dim_regulation=4`, `dim_period=25`):
 
 ```bash
 docker exec -it cerbi-clickhouse clickhouse-client --query "SELECT 'dim_geography', count() FROM analytics.dim_geography FINAL UNION ALL SELECT 'dim_sector', count() FROM analytics.dim_sector FINAL UNION ALL SELECT 'dim_regulation', count() FROM analytics.dim_regulation FINAL UNION ALL SELECT 'dim_period', count() FROM analytics.dim_period FINAL"
@@ -69,21 +65,32 @@ Expected tables: `client_submission`, `explorer_event`, `pipeline_run`, `saved_f
 docker exec -i cerbi-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < sql/postgres/003_user_workspace.sql
 ```
 
+Load the saved official datasets (`data/seed/dataef/*.json`, `data/seed/regulations.csv`) into the `fact_*` tables and `dim_regulation`. Run it twice: counts with `FINAL` must not change.
+
+```bash
+uv run --offline python -m cerbi.etl_pipeline.load_snapshots
+docker exec -it cerbi-clickhouse clickhouse-client --query "SELECT 'fact_business_registrations', count() FROM analytics.fact_business_registrations FINAL UNION ALL SELECT 'fact_enterprise_stock', count() FROM analytics.fact_enterprise_stock FINAL UNION ALL SELECT 'fact_sector_enterprises', count() FROM analytics.fact_sector_enterprises FINAL UNION ALL SELECT 'fact_fdi_projects', count() FROM analytics.fact_fdi_projects FINAL"
+```
+
+Expected: `fact_business_registrations=3`, `fact_enterprise_stock=25`, `fact_sector_enterprises=7`, `fact_fdi_projects=3`.
+
 ## 4. Typed Query Layer (Live DBs)
 
-Read checks via `src/cerbi/db/queries.py`:
+Read checks:
 
 ```bash
 uv run --offline python -c "
 from cerbi.db import queries
 print('KPIs:', queries.get_overview_kpis())
-print('Regulations:\n', queries.get_regulations())
-print('Pipeline history:\n', queries.get_pipeline_run_history())
-print('CDC summary:\n', queries.get_cdc_event_summary())
+print('Regulations:', len(queries.get_regulations()))
+print('Search:', queries.get_regulations(keyword='INVEST', regulation_types=['law'])['regulation_id'].tolist())
+print('Filters:', queries.get_regulation_filter_options())
+print('Pipeline runs:', len(queries.get_pipeline_run_history()))
+print('CDC summary:', queries.get_cdc_event_summary())
 "
 ```
 
-Write checks (inserts real rows into PostgreSQL and emits Debezium CDC events):
+Write check (inserts into PostgreSQL and emits Debezium CDC events):
 
 ```bash
 uv run --offline python -c "
@@ -93,9 +100,7 @@ print(queries.insert_explorer_event(event_type='filter_query', dataset_key='ente
 "
 ```
 
-## 5. Debezium → Kafka CDC Stream
-
-After inserting a row via section 4, confirm the event is published to Kafka (replace `cerbi` if `CDC_TOPIC_PREFIX` differs):
+Confirm event reached Kafka (replace `cerbi` if `CDC_TOPIC_PREFIX` differs):
 
 ```bash
 docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
@@ -130,6 +135,15 @@ uv run --offline python scripts/simulate_clients.py --count 50 --interval 0.2 --
 Expected: `PASS: all 20 records reached analytics.cdc_events (0 dropped).` Exit codes: `0` pass, `1` an insert failed, `2` records missing from `cdc_events` after `--timeout`, `130` interrupted. Then check that the CDC monitor (`src/cerbi/cdc/monitor.py`) shows the new event counts and near-zero consumer lag.
 
 Other flags: `--submission-share` (default `0.4`), `--seed` (repeatable traffic), `--poll-interval` (default `1`s). Remove simulated rows afterwards with `DELETE FROM application.client_submission WHERE source_channel = 'simulator';` (explorer events carry `"source": "simulator"` in `filters`).
+## 5. Regulation Explorer Page (Live ClickHouse)
+
+Requires seeded `dim_regulation` (section 3).
+
+```bash
+uv run --offline streamlit run src/cerbi/ui/pages/3_regulation_explorer.py
+```
+
+Check: 4 detail cards with ODC source links; keyword `INVEST` returns only Law on Investment; unmatched keyword shows empty state and **Reset Filters** restores all records.
 
 ## Not Yet Implemented
 
@@ -137,4 +151,5 @@ Update this file with test commands once these stubs are implemented:
 
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
 - CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
-- Streamlit UI (`src/cerbi/ui/components.py`, `src/cerbi/ui/pages/`)
+- Client simulator (`scripts/simulate_clients.py`)
+- Streamlit UI pages other than Regulation Explorer (`src/cerbi/ui/pages/`) and the multipage entry point

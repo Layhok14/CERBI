@@ -12,6 +12,7 @@ from typing import Any
 import pandas as pd
 from clickhouse_connect.driver.client import Client
 
+from cerbi.config import REGULATION_TYPES
 from cerbi.db.clickhouse import get_clickhouse_client
 from cerbi.db.postgres import get_postgres_cursor
 
@@ -30,13 +31,18 @@ def _query_clickhouse_df(
     parameters: dict[str, Any] | None = None,
     *,
     client: Client | None = None,
+    columns_if_empty: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     own_client = client is None
     active_client = client if client is not None else get_clickhouse_client()
     try:
         sql = load_sql(filename)
         result = active_client.query(sql, parameters=parameters or {})
-        return pd.DataFrame(result.result_rows, columns=list(result.column_names))
+        columns = list(result.column_names)
+        # clickhouse-connect returns no column names for an empty result set.
+        if not columns and not result.result_rows and columns_if_empty:
+            columns = list(columns_if_empty)
+        return pd.DataFrame(result.result_rows, columns=columns)
     finally:
         if own_client:
             active_client.close()
@@ -120,18 +126,122 @@ def get_fdi_projects(
     )
 
 
+REGULATION_COLUMNS: tuple[str, ...] = (
+    "regulation_id",
+    "title",
+    "short_name",
+    "category",
+    "regulation_type",
+    "document_ref",
+    "issuing_body",
+    "implementing_body",
+    "promulgated_date",
+    "effective_date",
+    "effective_year",
+    "summary",
+    "compliance_highlights",
+    "source_url",
+    "status_flag",
+    "updated_at",
+)
+
+
+def _normalize_filter_values(values: Iterable[str] | None) -> list[str]:
+    """Trim, lower-case, and de-duplicate filter values; drop blanks (order preserved)."""
+    normalized: list[str] = []
+    for value in values or ():
+        cleaned = str(value).strip().lower()
+        if cleaned and cleaned not in normalized:
+            normalized.append(cleaned)
+    return normalized
+
+
 def get_regulations(
     start_year: int = 2005,
     end_year: int = 2025,
     *,
+    keyword: str | None = None,
+    regulation_types: Iterable[str] | None = None,
+    issuing_bodies: Iterable[str] | None = None,
     client: Client | None = None,
 ) -> pd.DataFrame:
-    """Return curated Cambodian business laws within the given effective year range."""
+    """Return curated Cambodian regulations matching the given filters.
+
+    Rows with no effective year are always kept. `regulation_types` and `issuing_bodies`
+    match case-insensitively; empty means no filter. `keyword` is a case-insensitive
+    substring search across title, short name, and summary.
+    """
+    low, high = sorted((int(start_year), int(end_year)))
     return _query_clickhouse_df(
         "ch_regulations.sql",
-        parameters={"start_year": int(start_year), "end_year": int(end_year)},
+        parameters={
+            "start_year": low,
+            "end_year": high,
+            "keyword": (keyword or "").strip(),
+            "regulation_types": _normalize_filter_values(regulation_types),
+            "issuing_bodies": _normalize_filter_values(issuing_bodies),
+        },
+        client=client,
+        columns_if_empty=REGULATION_COLUMNS,
+    )
+
+
+def get_regulation_filter_options(*, client: Client | None = None) -> dict[str, Any]:
+    """Return Regulation Explorer filter options derived from `dim_regulation`.
+
+    Keys: `regulation_types` (configured types first, then any extra types in the data),
+    `issuing_bodies` (sorted), `min_year` / `max_year` (effective-year bounds or `None`),
+    and `total` (row count across the full curated range).
+    """
+    df = get_regulations(start_year=0, end_year=65535, client=client)
+
+    def _distinct(column: str) -> list[str]:
+        if df.empty or column not in df.columns:
+            return []
+        return sorted({str(v).strip() for v in df[column].dropna() if str(v).strip()})
+
+    data_types = _distinct("regulation_type")
+    known_lower = {t.lower() for t in REGULATION_TYPES}
+    extra_types = [t for t in data_types if t.lower() not in known_lower]
+
+    years = (
+        pd.to_numeric(df["effective_year"], errors="coerce").dropna()
+        if not df.empty and "effective_year" in df.columns
+        else pd.Series(dtype="float64")
+    )
+    return {
+        "regulation_types": [*REGULATION_TYPES, *extra_types],
+        "issuing_bodies": _distinct("issuing_body"),
+        "min_year": int(years.min()) if not years.empty else None,
+        "max_year": int(years.max()) if not years.empty else None,
+        "total": len(df),
+    }
+
+
+def get_dim_geography(*, client: Client | None = None) -> pd.DataFrame:
+    """Return province codes and names from `dim_geography`."""
+    return _query_clickhouse_df("ch_dim_geography.sql", client=client)
+
+
+def get_dim_sector(*, client: Client | None = None) -> pd.DataFrame:
+    """Return sector codes and names per taxonomy from `dim_sector`."""
+    return _query_clickhouse_df("ch_dim_sector.sql", client=client)
+
+
+def get_dim_period(*, client: Client | None = None) -> pd.DataFrame:
+    """Return the reporting periods available in `dim_period`."""
+    return _query_clickhouse_df("ch_dim_period.sql", client=client)
+
+
+def get_table_row_count(table: str, *, client: Client | None = None) -> int:
+    """Return the `FINAL` row count of a warehouse table, e.g. `analytics.dim_sector`."""
+    database, _, name = table.rpartition(".")
+    df = _query_clickhouse_df(
+        "ch_table_row_count.sql",
+        parameters={"database": database or "analytics", "table": name},
         client=client,
     )
+    return int(df["row_count"].iloc[0])
 
 
 def get_cdc_events_feed(

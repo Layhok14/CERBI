@@ -94,6 +94,9 @@ class Settings(BaseSettings):
         )
 
 
+# Regulation instrument types offered by the Regulation Explorer filter (`dim_regulation`).
+REGULATION_TYPES: Final[tuple[str, ...]] = ("Law", "Sub-Decree", "Prakas")
+
 DATASET_REGISTRY: Final[dict[str, DatasetConfig]] = {
     "business_registrations": DatasetConfig(
         key="business_registrations",

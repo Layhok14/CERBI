@@ -38,9 +38,7 @@ def get_postgres_connection() -> Iterator[psycopg.Connection[dict[str, Any]]]:
 
 
 @contextmanager
-def get_postgres_cursor(
-    *, commit: bool = False
-) -> Iterator[psycopg.Cursor[dict[str, Any]]]:
+def get_postgres_cursor(*, commit: bool = False) -> Iterator[psycopg.Cursor[dict[str, Any]]]:
     """Yield a dict-row cursor; optionally commit when the block exits cleanly."""
     with get_postgres_connection() as conn:
         with conn.cursor() as cur:
