@@ -120,6 +120,41 @@ def test_postgres_query_helpers_bind_parameters(
     assert list(empty_df.columns) == ["run_id", "status"]
 
 
+def test_get_cdc_arrivals_for_ids_binds_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime, timedelta, timezone
+
+    queries = _load_queries(monkeypatch)
+    fake_result = MagicMock()
+    fake_result.result_rows = [("abc", datetime(2026, 12, 18, tzinfo=UTC), 1)]
+    fake_result.column_names = ["matched_id", "first_ingested_at", "event_rows"]
+    fake_client = MagicMock()
+    fake_client.query.return_value = fake_result
+
+    since = datetime(2026, 12, 18, 17, 0, tzinfo=timezone(timedelta(hours=7)))
+    df = queries.get_cdc_arrivals_for_ids([" ABC ", "abc", "", "def"], since, client=fake_client)
+
+    sql, kwargs = fake_client.query.call_args.args[0], fake_client.query.call_args.kwargs
+    assert "{ids:Array(String)}" in sql and "FROM analytics.cdc_events FINAL" in sql
+    assert kwargs["parameters"]["ids"] == ["abc", "def"]
+    assert kwargs["parameters"]["since"] == datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+    assert list(df["matched_id"]) == ["abc"]
+
+
+def test_get_cdc_arrivals_for_ids_handles_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    queries = _load_queries(monkeypatch)
+    fake_result = MagicMock()
+    fake_result.result_rows = []
+    fake_result.column_names = []  # clickhouse-connect returns no names when nothing matches
+    fake_client = MagicMock()
+    fake_client.query.return_value = fake_result
+
+    df = queries.get_cdc_arrivals_for_ids(["abc"], datetime.now(UTC), client=fake_client)
+    assert df.empty and list(df.columns) == list(queries.CDC_ARRIVAL_COLUMNS)
+
+    no_ids = queries.get_cdc_arrivals_for_ids([], datetime.now(UTC), client=fake_client)
+    assert no_ids.empty and fake_client.query.call_count == 1
 def test_table_row_count_binds_database_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
     queries = _load_queries(monkeypatch)
     fake_result = MagicMock(result_rows=[(29,)], column_names=["row_count"])
