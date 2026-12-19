@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     kafka_bootstrap_servers: str = Field(..., min_length=1)
     debezium_connect_url: str = Field(..., min_length=1)
     cdc_topic_prefix: str = Field(..., min_length=1)
+    cdc_consumer_group_id: str = Field(default="cerbi-cdc-consumer", min_length=1)
+    debezium_connector_name: str = Field(default="cerbi-postgres-connector", min_length=1)
 
     # Batch ETL & External APIs
     dataef_base_url: str = Field(..., min_length=1)

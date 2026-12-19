@@ -18,6 +18,7 @@ uv run --offline ruff check .
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
 | ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
 | ETL transform & load | `uv run --offline pytest tests/test_etl_transform_load.py` | `src/cerbi/etl_pipeline/transformers/`, `src/cerbi/etl_pipeline/loaders/`, output contracts against `sql/clickhouse/*.sql` |
+| CDC consumer | `uv run --offline pytest tests/test_cdc_consume.py` | `src/cerbi/cdc/consume.py` Debezium envelope parsing, micro-batching, manual commits, graceful shutdown |
 
 ETL tests read the saved DataEF responses in `data/seed/dataef/` and `data/seed/regulations.csv`.
 
@@ -109,6 +110,20 @@ docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --max-messages 1
 ```
 
+## 6. Kafka CDC Consumer (Live Services)
+
+Run the headless CDC consumer to batch-insert `cerbi.application.*` Kafka events into ClickHouse `analytics.cdc_events`:
+
+```bash
+uv run --offline python -m cerbi.cdc.consume --batch-size 100 --flush-interval 1.0
+```
+
+Insert rows via section 4, stop the consumer cleanly with `Ctrl+C`, and verify rows landed in ClickHouse:
+
+```bash
+uv run --offline python -c "from cerbi.db import queries; print(queries.get_cdc_event_summary()); print(queries.get_cdc_events_feed(limit=5))"
+```
+
 ## 6. Client Traffic Simulator & End-to-End CDC Check
 
 `scripts/simulate_clients.py` inserts realistic `client_submission` and `explorer_event` rows (provinces, ISIC sections, and periods from `data/seed/`, Pydantic-validated, `source_channel = 'simulator'`) through `src/cerbi/db/queries.py`.
@@ -150,6 +165,6 @@ Check: 4 detail cards with ODC source links; keyword `INVEST` returns only Law o
 Update this file with test commands once these stubs are implemented:
 
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
-- CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
+- CDC monitor (`src/cerbi/cdc/monitor.py`)
 - Client simulator (`scripts/simulate_clients.py`)
 - Streamlit UI pages other than Regulation Explorer (`src/cerbi/ui/pages/`) and the multipage entry point
