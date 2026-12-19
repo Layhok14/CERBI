@@ -18,6 +18,8 @@ Target a single area:
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients & seeds | `uv run --offline pytest tests/test_db_and_seeds.py` | `src/cerbi/db/postgres.py`, `src/cerbi/db/clickhouse.py`, `src/cerbi/db/seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| UI overview page (smoke) | `uv run --offline pytest tests/test_overview_page.py` | `src/cerbi/ui/pages/1_overview.py` import/helpers (stubbed Streamlit/Plotly) |
+| UI business explorer page (smoke) | `uv run --offline pytest tests/test_business_explorer_page.py` | `src/cerbi/ui/pages/2_business_explorer.py` import/helpers (stubbed Streamlit/Plotly) |
 
 ## 2. Docker Infrastructure
 
@@ -103,6 +105,15 @@ docker exec -it cerbi-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --max-messages 1
 ```
 
+## 6. Streamlit UI (Local)
+
+Run the implemented pages locally (requires `.env`; DB-backed views show graceful unavailable/empty states when services are not running):
+
+```bash
+uv run streamlit run src/cerbi/ui/pages/1_overview.py --server.port 8501
+uv run streamlit run src/cerbi/ui/pages/2_business_explorer.py --server.port 8502
+```
+
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
@@ -110,4 +121,4 @@ Update this file with test commands once these stubs are implemented:
 - Batch ETL runner (`src/cerbi/etl_pipeline/runner.py`)
 - CDC consumer & monitor (`src/cerbi/cdc/consume.py`, `src/cerbi/cdc/monitor.py`)
 - Client simulator (`scripts/simulate_clients.py`)
-- Streamlit UI (`src/cerbi/ui/components.py`, `src/cerbi/ui/pages/`)
+- Streamlit UI remaining pages/components (other `src/cerbi/ui/pages/*` beyond `1_overview.py` and `2_business_explorer.py`)
