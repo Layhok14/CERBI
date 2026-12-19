@@ -2,9 +2,36 @@
 
 Commands for testing each implemented part of the CERBI pipeline. Keep this file aligned with the repo whenever a module, script, test file, or service is added or changed.
 
-## 1. Unit Tests & Lint (Offline)
+## Quick All-in-One Check
+
+Runs tagged bash blocks directly from this file without stopping on the first failure:
+
+- ```` ```bash verify-offline ```` — runs in both default and `--offline` modes.
+- ```` ```bash verify ```` — runs against live Docker services (skipped with `--offline`).
+- Plain ```` ```bash ```` — skipped automatically (interactive, blocking, or mutating commands).
+
+Offline only (no setup needed):
 
 ```bash
+uv run --offline python scripts/verify_all.py --offline
+```
+
+Full live check (run Docker + consumer first, then verify in another terminal):
+
+```bash
+# Terminal 1: start stack (at project root, init scripts once per fresh volume) and keep consumer running
+docker compose up -d
+./infra/kafka/create-topic.sh
+./infra/debezium/register-connector.sh
+uv run --offline python -m cerbi.cdc.consume --batch-size 100 --flush-interval 1.0
+
+# Terminal 2: run all verify-offline + verify blocks
+uv run --offline python scripts/verify_all.py
+```
+
+## 1. Unit Tests & Lint (Offline)
+
+```bash verify-offline
 uv run --offline pytest
 uv run --offline ruff check .
 ```
@@ -37,15 +64,15 @@ curl -s http://localhost:8083/connectors/cerbi-postgres-connector/status
 
 Verify DB connections:
 
-```bash
-uv run --offline python -c "from cerbi.db.postgres import check_postgres_health; from cerbi.db.clickhouse import check_clickhouse_health; print('pg:', check_postgres_health(), 'ch:', check_clickhouse_health())"
+```bash verify
+uv run --offline python -c "from cerbi.db.postgres import check_postgres_health; from cerbi.db.clickhouse import check_clickhouse_health; pg, ch = check_postgres_health(), check_clickhouse_health(); print('pg:', pg, 'ch:', ch); assert pg and ch"
 ```
 
 ## 3. Migrations & Seed Loader (Live DBs)
 
 Run after `git pull` when `sql/postgres/` or `sql/clickhouse/` changes. Safe to re-run on existing volumes (reads `.env` automatically; no manual `docker exec` needed).
 
-```bash
+```bash verify
 uv run --offline python -m cerbi.db.migrate
 uv run --offline python -m cerbi.db.seed
 ```
@@ -66,8 +93,11 @@ Expected tables: `client_submission`, `explorer_event`, `pipeline_run`, `saved_f
 
 Load the saved official datasets (`data/seed/dataef/*.json`, `data/seed/regulations.csv`) into the `fact_*` tables and `dim_regulation`. Run it twice: counts with `FINAL` must not change.
 
-```bash
+```bash verify
 uv run --offline python -m cerbi.etl_pipeline.load_snapshots
+```
+
+```bash
 docker exec -it cerbi-clickhouse clickhouse-client --query "SELECT 'fact_business_registrations', count() FROM analytics.fact_business_registrations FINAL UNION ALL SELECT 'fact_enterprise_stock', count() FROM analytics.fact_enterprise_stock FINAL UNION ALL SELECT 'fact_sector_enterprises', count() FROM analytics.fact_sector_enterprises FINAL UNION ALL SELECT 'fact_fdi_projects', count() FROM analytics.fact_fdi_projects FINAL"
 ```
 
@@ -77,7 +107,7 @@ Expected: `fact_business_registrations=3`, `fact_enterprise_stock=25`, `fact_sec
 
 Read checks:
 
-```bash
+```bash verify
 uv run --offline python -c "
 from cerbi.db import queries
 print('KPIs:', queries.get_overview_kpis())
@@ -116,9 +146,9 @@ Inspect PostgreSQL, Debezium connector/tasks, Kafka consumer-group lag, CDC cons
 uv run --offline python -m cerbi.cdc.monitor
 ```
 
-Use `--strict` to exit with code `1` when `overall_status` is not `HEALTHY`:
+Use `--strict` to exit with code `1` when `overall_status` is not `HEALTHY` (requires `cerbi.cdc.consume` from section 6 running, or it reports `group state: DEAD`):
 
-```bash
+```bash verify
 uv run --offline python -m cerbi.cdc.monitor --strict --lag-threshold 100
 ```
 
@@ -142,7 +172,7 @@ uv run --offline python -c "from cerbi.db import queries; print(queries.get_cdc_
 
 Offline preview (writes nothing):
 
-```bash
+```bash verify-offline
 uv run --offline python scripts/simulate_clients.py --count 5 --dry-run --seed 42
 ```
 
