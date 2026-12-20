@@ -282,3 +282,236 @@ def apply_cerbi_chart_theme(
             font={"size": 11, "color": COLORS["text_muted"]},
         )
     return fig
+
+
+# ---------------------------------------------------------------------------
+# Bento layout (Stitch "Overview Dashboard (Bento Style)" reference, design.md tokens)
+# ---------------------------------------------------------------------------
+
+TileTone = Literal["info", "success", "teal", "warning"]
+
+# (tile background, icon circle background) per tone — the Stitch pastel KPI sub-cards.
+TILE_TONES: Final[dict[str, tuple[str, str]]] = {
+    "info": ("#EFF6FF", "#1D4ED8"),
+    "success": ("#F0FDF4", "#15803D"),
+    "teal": ("#ECFEFF", "#0E7490"),
+    "warning": ("#FFFBEB", "#B45309"),
+}
+
+_BENTO_CSS = f"""
+<style>
+[class*="st-key-bento-"] {{
+  background: {COLORS["bg_surface"]};
+  border: 1px solid {COLORS["border"]};
+  border-radius: 8px;
+  padding: 20px;
+}}
+[class*="st-key-tile-"] {{
+  border-radius: 8px;
+  padding: 14px;
+  gap: 6px;
+}}
+[class*="st-key-tile-"] [data-testid="stMarkdownContainer"] span[role="img"] {{
+  color: #FFFFFF;
+  border-radius: 9999px;
+  padding: 6px;
+  font-size: 20px;
+  line-height: 1;
+}}
+{
+    "".join(
+        f'[class*="st-key-tile-{tone}-"] {{ background: {bg}; }}'
+        f'[class*="st-key-tile-{tone}-"] span[role="img"] {{ background: {icon}; }}'
+        for tone, (bg, icon) in TILE_TONES.items()
+    )
+}
+.cerbi-tile-value {{
+  font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em;
+  color: {COLORS["text_primary"]}; font-variant-numeric: tabular-nums;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-height: 2.5em;
+}}
+.cerbi-tile-label {{ font-size: 12px; line-height: 1.4; color: {COLORS["text_secondary"]}; }}
+.cerbi-card-title {{ font-size: 16px; line-height: 1.35; font-weight: 600; color: {
+    COLORS["text_primary"]
+}; }}
+.cerbi-card-subtitle {{ font-size: 12px; line-height: 1.4; color: {COLORS["text_secondary"]}; }}
+</style>
+"""
+
+
+def inject_bento_styles() -> None:
+    """Add the bento card and tile styles once per page run (no visible output)."""
+    st.markdown(_BENTO_CSS, unsafe_allow_html=True)
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "x"
+
+
+def bento_card(key: str, **kwargs: Any) -> Any:
+    """Return a white rounded bento card container (use as a `with` block)."""
+    return st.container(key=f"bento-{_slug(key)}", **kwargs)
+
+
+def render_card_header(
+    title: str, subtitle: str = "", tag: str | None = None, tone: Tone = "info"
+) -> None:
+    """Render a bento card title, optional one-line subtitle, and an optional source tag."""
+    tag_html = status_badge_html(tag, tone, show_icon=False) if tag else ""
+    subtitle_html = (
+        f'<div class="cerbi-card-subtitle">{html.escape(subtitle)}</div>' if subtitle else ""
+    )
+    st.markdown(
+        f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'
+        f'<div><div class="cerbi-card-title">{html.escape(title)}</div>{subtitle_html}</div>'
+        f"{tag_html}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_kpi_tile(label: str, value: Any, caption: str, tone: TileTone, icon: str) -> None:
+    """Render a pastel KPI tile with a Material icon circle, value, label, and caption.
+
+    `icon` is a Material Symbols name (e.g. "gavel"). `None` values display as "—".
+    """
+    shown = "—" if value is None or (isinstance(value, float) and value != value) else value
+    if isinstance(shown, int | float) and not isinstance(shown, bool):
+        shown = f"{shown:,}"
+    with st.container(key=f"tile-{tone}-{_slug(label)}"):
+        st.markdown(f":material/{icon}:")
+        st.markdown(
+            f'<div class="cerbi-tile-value" title="{html.escape(str(shown))}">'
+            f"{html.escape(str(shown))}</div>"
+            f'<div class="cerbi-tile-label">{html.escape(label)}</div>'
+            f'<div class="cerbi-tile-label" style="color:{TILE_TONES[tone][1]};">'
+            f"{html.escape(caption)}</div>",
+            unsafe_allow_html=True,
+        )
+
+
+# ---------------------------------------------------------------------------
+# App shell: white sidebar + top bar (Stitch "Bento Shell")
+# ---------------------------------------------------------------------------
+
+# (label, Material Symbols icon, URL path or None while the page does not exist yet).
+NavItem = tuple[str, str, str | None]
+
+PUBLIC_NAV: Final[tuple[NavItem, ...]] = (
+    ("Overview", "pie_chart", None),
+    ("Business Explorer", "leaderboard", None),
+    ("Regulation Explorer", "gavel", None),
+    ("Submit Activity", "post_add", None),
+    ("Admin Portal", "admin_panel_settings", None),
+)
+
+_SHELL_CSS = f"""
+<style>
+[data-testid="stSidebar"] {{
+  background: {COLORS["bg_surface"]};
+  border-right: 1px solid {COLORS["border"]};
+  min-width: 240px; max-width: 240px;
+}}
+.cerbi-icon {{
+  font-family: "Material Symbols Rounded"; font-weight: 400; font-style: normal;
+  font-size: 20px; line-height: 1; display: inline-block; user-select: none;
+}}
+.cerbi-brand {{ display: flex; align-items: center; gap: 12px; padding: 4px 8px 20px; }}
+.cerbi-brand-mark {{
+  width: 36px; height: 36px; border-radius: 8px; background: {COLORS["primary"]};
+  color: #FFFFFF; display: flex; align-items: center; justify-content: center;
+}}
+.cerbi-brand-name {{
+  font-size: 16px; font-weight: 600; color: {COLORS["text_primary"]}; line-height: 1.2;
+}}
+.cerbi-brand-sub {{ font-size: 12px; color: {COLORS["text_secondary"]}; }}
+.cerbi-nav {{ display: flex; flex-direction: column; gap: 8px; }}
+.cerbi-nav-item {{
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px;
+  font-size: 13px; font-weight: 500; color: {COLORS["text_secondary"]}; text-decoration: none;
+  white-space: nowrap;
+}}
+a.cerbi-nav-item:hover {{ background: {COLORS["bg_subtle"]}; color: {COLORS["text_primary"]}; }}
+.cerbi-nav-item.active {{ background: {COLORS["primary"]}; color: #FFFFFF; }}
+.cerbi-nav-item.soon {{ color: #94A3B8; cursor: not-allowed; }}
+.cerbi-cta {{
+  margin-top: 32px; background: {COLORS["primary"]}; color: #FFFFFF; border-radius: 8px;
+  padding: 16px; display: flex; flex-direction: column; align-items: center;
+  text-align: center; gap: 8px;
+}}
+.cerbi-cta-mark {{
+  width: 36px; height: 36px; border-radius: 8px; background: #FFFFFF; color: {COLORS["primary"]};
+  display: flex; align-items: center; justify-content: center;
+}}
+.cerbi-cta-title {{ font-size: 16px; font-weight: 600; }}
+.cerbi-cta-text {{ font-size: 12px; line-height: 1.4; }}
+.cerbi-cta-button {{
+  width: 100%; height: 36px; border-radius: 6px; background: #FFFFFF; color: {COLORS["primary"]};
+  font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: center;
+  text-decoration: none;
+}}
+.cerbi-cta-button.soon {{ opacity: 0.6; cursor: not-allowed; }}
+[class*="st-key-topbar"] {{
+  background: {COLORS["bg_surface"]};
+  border: 1px solid {COLORS["border"]};
+  border-radius: 8px;
+  padding: 10px 20px;
+}}
+.cerbi-topbar-title {{
+  font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em;
+  color: {COLORS["text_primary"]};
+}}
+.cerbi-topbar-sub {{ font-size: 12px; color: {COLORS["text_secondary"]}; }}
+.block-container {{ padding-top: 2rem; }}
+</style>
+"""
+
+
+def _nav_item_html(label: str, icon: str, url: str | None, active: bool) -> str:
+    icon_html = f'<span class="cerbi-icon" aria-hidden="true">{html.escape(icon)}</span>'
+    inner = f"{icon_html}{html.escape(label)}"
+    if active:
+        return f'<span class="cerbi-nav-item active" aria-current="page">{inner}</span>'
+    if url:
+        href = html.escape(url, quote=True)
+        return f'<a class="cerbi-nav-item" href="{href}" target="_self">{inner}</a>'
+    return (
+        f'<span class="cerbi-nav-item soon" title="Coming soon" aria-disabled="true">{inner}</span>'
+    )
+
+
+def render_sidebar_shell(active: str, nav: tuple[NavItem, ...] = PUBLIC_NAV) -> None:
+    """Render the CERBI white sidebar: brand, pill navigation, and the Submit Activity card.
+
+    Pages without a URL yet are shown greyed out as "Coming soon" instead of dead links.
+    """
+    items = "".join(_nav_item_html(label, icon, url, label == active) for label, icon, url in nav)
+    submit_url = next((url for label, _, url in nav if label == "Submit Activity"), None)
+    button = (
+        f'<a class="cerbi-cta-button" href="{html.escape(submit_url, quote=True)}" '
+        'target="_self">Submit Report</a>'
+        if submit_url
+        else '<span class="cerbi-cta-button soon" title="Coming soon">Coming soon</span>'
+    )
+    st.sidebar.markdown(
+        _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
+        '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
+        '<div><div class="cerbi-brand-name">CERBI</div>'
+        '<div class="cerbi-brand-sub">Cambodia Explorer</div></div></div>'
+        f'<nav class="cerbi-nav" aria-label="Primary navigation">{items}</nav>'
+        '<div class="cerbi-cta"><div class="cerbi-cta-mark">'
+        '<span class="cerbi-icon" aria-hidden="true">add_business</span></div>'
+        '<div class="cerbi-cta-title">Submit Activity</div>'
+        '<div class="cerbi-cta-text">Report new filings to the live CDC stream</div>'
+        f"{button}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_topbar_title(title: str, subtitle: str = "") -> None:
+    """Title block for the top bar (place inside a `st.container(key="topbar…")`)."""
+    sub = f'<div class="cerbi-topbar-sub">{html.escape(subtitle)}</div>' if subtitle else ""
+    st.markdown(
+        f'<div class="cerbi-topbar-title">{html.escape(title)}</div>{sub}',
+        unsafe_allow_html=True,
+    )

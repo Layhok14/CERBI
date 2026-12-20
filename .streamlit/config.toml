@@ -5,3 +5,7 @@ backgroundColor = "#F8FAFC"
 secondaryBackgroundColor = "#F1F5F9"
 textColor = "#0F172A"
 font = "sans serif"
+
+[client]
+# Hide the developer "Deploy" toolbar for the public dashboard.
+toolbarMode = "minimal"

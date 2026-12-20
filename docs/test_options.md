@@ -42,6 +42,7 @@ uv run --offline ruff check .
 | DB clients, migrations & seeds | `uv run --offline pytest tests/test_db_and_seeds.py tests/test_migrate.py` | `postgres.py`, `clickhouse.py`, `migrate.py`, `seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
 | Regulation Explorer | `uv run --offline pytest tests/test_regulation_explorer.py` | `src/cerbi/ui/pages/3_regulation_explorer.py` (headless `AppTest`) |
+| Regulation filters | `uv run --offline pytest tests/test_regulation_filters.py` | `src/cerbi/ui/regulation_filters.py` cascading tag filters; every offered option keeps at least one result |
 | Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
 | ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
@@ -200,7 +201,14 @@ Requires seeded `dim_regulation` (section 3).
 uv run --offline streamlit run src/cerbi/ui/pages/3_regulation_explorer.py
 ```
 
-Check: 4 detail cards with ODC source links; keyword `INVEST` returns only Law on Investment; unmatched keyword shows empty state and **Reset Filters** restores all records.
+Check (bento layout, filters update instantly with no loading spinner and cards do not move):
+
+- 4 regulation cards with ODC source links; the summary tiles show **4 of 4**.
+- Click **Investment · 1** under Category: 1 card remains, and **Effective period** only offers `2020–2024 · 1`.
+- Every tag shows a count and only tags that still have matches are offered, so no combination can return zero results.
+- Top-bar search: typing `commerce` lists the two matching laws **even when other tags are selected**; picking one shows that card and clears conflicting tags.
+- Sidebar shows the CERBI navigation with **Regulation Explorer** active; pages not built yet are greyed out ("Coming soon").
+- **Reset** restores all records.
 
 ## Not Yet Implemented
 
