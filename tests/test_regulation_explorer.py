@@ -119,10 +119,12 @@ def test_page_renders_bento_sections_links_and_provenance(
 
     assert not at.exception
     assert calls == [{"start_year": 0, "end_year": 65535}]  # one read, full range
+    assert len(at.expander) == 0  # nothing hidden behind an expander
+    assert len(at.dataframe) == 0  # duplicate records table removed
     text = _text(at)
     for expected in (
-        "Explore regulations",
-        "Regulation summary",
+        "Regulation Explorer",
+        "Matching regulations",
         "Latest regulation in effect",
         "Law on Commercial Enterprises",
         "Comply with LCE 2005",
@@ -132,7 +134,6 @@ def test_page_renders_bento_sections_links_and_provenance(
     ):
         assert expected in text, expected
     assert _count(at) == "#### Regulations (5)"
-    assert list(at.dataframe[0].value["Promulgated"])[0] == "2005-06-01"
 
 
 def test_filters_show_only_options_with_counts(
@@ -141,11 +142,11 @@ def test_filters_show_only_options_with_counts(
     _install(monkeypatch, queries_module)
     at = _run()
 
-    assert at.pills(key="reg_facet_regulation_type").options == ["Law · 4", "Prakas · 1"]
+    assert at.pills(key="reg_facet_regulation_type").options == ["Law (4)", "Prakas (1)"]
     assert at.pills(key="reg_facet_effective_period").options == [
-        "2020–2024 · 3",
-        "2005–2009 · 1",
-        "Undated · 1",
+        "2020–2024 (3)",
+        "2005–2009 (1)",
+        "Undated (1)",
     ]
     assert at.button[0].label == "Reset" and at.button[0].disabled
 
@@ -161,14 +162,16 @@ def test_selecting_a_tag_narrows_results_and_cascades(
     assert not at.exception
     assert _count(at) == "#### Regulations (2)"
     # Other facets now only offer values that still match Taxation.
-    assert at.pills(key="reg_facet_effective_period").options == ["2020–2024 · 1", "Undated · 1"]
-    assert at.pills(key="reg_facet_regulation_type").options == ["Law · 1", "Prakas · 1"]
+    assert at.pills(key="reg_facet_effective_period").options == ["2020–2024 (1)", "Undated (1)"]
+    assert at.pills(key="reg_facet_regulation_type").options == ["Law (1)", "Prakas (1)"]
     assert not at.button[0].disabled
 
     at.pills(key="reg_facet_regulation_type").set_value(["Prakas"])
     at = _run(at)
-    assert _count(at) == "#### Regulations (1)"
-    assert "Prakas without dates" in _text(at)
+    text = _text(at)
+    assert "Showing 1 of 5 regulations." in text
+    assert "Latest regulation in effect" not in text  # no duplicate spotlight card
+    assert "Prakas without dates" in text
 
 
 def test_search_always_covers_every_regulation(
@@ -186,11 +189,11 @@ def test_search_always_covers_every_regulation(
     picker.set_value("LAW-2019-ECOM")  # a Digital Economy law
     at = _run(at)
     assert not at.exception
-    assert _count(at) == "#### Regulations (1)"
+    assert "Showing 1 of 5 regulations." in _text(at)
     assert "NS/RKM/LAW-2019-ECOM" in _text(at)
     # The conflicting Taxation tag was cleared instead of producing an empty page.
     assert at.pills(key="reg_facet_category").value == []
-    assert at.pills(key="reg_facet_category").options == ["Digital Economy · 1"]
+    assert at.pills(key="reg_facet_category").options == ["Digital Economy (1)"]
 
 
 def test_shell_sidebar_and_top_bar(monkeypatch: pytest.MonkeyPatch, queries_module: Any) -> None:
@@ -198,9 +201,13 @@ def test_shell_sidebar_and_top_bar(monkeypatch: pytest.MonkeyPatch, queries_modu
     at = _run()
     sidebar = "\n".join(m.value for m in at.sidebar.markdown)
     assert 'aria-current="page"' in sidebar and "Regulation Explorer" in sidebar
+    assert "Explorer" in sidebar and "Operations" in sidebar
+    assert "stSidebarCollapseButton" in sidebar and "collapsedControl" in sidebar
     assert sidebar.count('title="Coming soon"') >= 4  # pages not built yet are not dead links
+    assert "cerbi-cta" not in sidebar  # no dark promo CTA for unbuilt features
     text = _text(at)
-    assert "Public Portal" in text and "Compliance points" in text
+    assert "Official (ODC)" in text and "Compliance points" in text
+    assert "—" not in text
 
 
 def test_reset_restores_everything(monkeypatch: pytest.MonkeyPatch, queries_module: Any) -> None:
@@ -208,7 +215,7 @@ def test_reset_restores_everything(monkeypatch: pytest.MonkeyPatch, queries_modu
     at = _run()
     at.pills(key="reg_facet_category").set_value(["Investment"])
     at = _run(at)
-    assert _count(at) == "#### Regulations (1)"
+    assert "Showing 1 of 5 regulations." in _text(at)
 
     at.button[0].click()
     at = _run(at)
@@ -260,3 +267,38 @@ def test_page_reads_only_through_query_layer() -> None:
     assert "from cerbi.db import queries" in source
     assert "load_sql" not in source and ".query(" not in source
     assert "st.spinner" not in source  # no loading flash on filter clicks
+
+
+def test_ui_has_no_em_dashes() -> None:
+    for path in sorted(UI_DIR.rglob("*.py")):
+        content = path.read_text(encoding="utf-8")
+        assert "—" not in content, f"em-dash found in {path.relative_to(ROOT)}"
+
+
+def test_sparse_metadata_omits_empty_separators(
+    monkeypatch: pytest.MonkeyPatch, queries_module: Any
+) -> None:
+    sparse = [
+        {
+            **_row(
+                "LAW-2005-COM",
+                "Law on Commercial Enterprises",
+                "LCE 2005",
+                "Corporate Law",
+                2005,
+            ),
+            "regulation_type": None,
+            "document_ref": None,
+            "issuing_body": None,
+            "implementing_body": None,
+        }
+    ]
+    _install(monkeypatch, queries_module, rows=sparse)
+    at = _run()
+    assert not at.exception
+    text = _text(at)
+    assert "—" not in text
+    assert "Not recorded" not in text  # optional missing metadata rows omitted cleanly
+    assert "No tags recorded for: Type, Issued by." in text
+    assert "Latest regulation in effect" not in text
+    assert "Showing 1 of 1 regulations." in text

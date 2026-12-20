@@ -66,11 +66,14 @@ _TONES: Final[dict[str, tuple[str, str, str]]] = {
     "warning": ("#B45309", "#FFFBEB", "⚠"),
     "danger": ("#B91C1C", "#FEF2F2", "✕"),
     "info": ("#1D4ED8", "#EFF6FF", ""),
-    "neutral": ("#475569", "#F1F5F9", "—"),
+    "neutral": ("#475569", "#F1F5F9", ""),
     "live": ("#0E7490", "#ECFEFF", ""),
 }
 
-# SDMX status flag → badge tone.
+MISSING_VALUE: Final[str] = "N/A"
+MISSING_TEXT: Final[str] = "Not recorded"
+
+# SDMX status flag -> badge tone.
 STATUS_FLAG_TONES: Final[dict[str, Tone]] = {
     "FINAL": "success",
     "PROVISIONAL": "warning",
@@ -79,9 +82,9 @@ STATUS_FLAG_TONES: Final[dict[str, Tone]] = {
 }
 
 SOURCE_BADGES: Final[dict[str, tuple[str, Tone]]] = {
-    "official": ("Official · DataEF", "info"),
-    "odc": ("Official · ODC", "info"),
-    "live": ("Live · CDC", "live"),
+    "official": ("Official (DataEF)", "info"),
+    "odc": ("Official (ODC)", "info"),
+    "live": ("Live (CDC)", "live"),
 }
 
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|>~<$])")
@@ -105,9 +108,9 @@ def status_badge_html(label: str, tone: Tone = "neutral", *, show_icon: bool = T
     fg, bg, icon = _TONES.get(tone, _TONES["neutral"])
     text = f"{icon} {label}".strip() if icon and show_icon else label
     return (
-        f'<span style="display:inline-block;padding:2px 8px;border-radius:6px;'
-        f"background:{bg};color:{fg};font-size:11px;font-weight:600;letter-spacing:0.05em;"
-        f'text-transform:uppercase;line-height:1.6;white-space:nowrap;">'
+        f'<span style="display:inline-block;padding:2px 8px;border-radius:4px;'
+        f"background:{bg};color:{fg};font-size:12px;font-weight:500;"
+        f'line-height:1.4;white-space:nowrap;flex-shrink:0;">'
         f"{html.escape(text)}</span>"
     )
 
@@ -144,10 +147,10 @@ def render_kpi_card(
     delta: str | None = None,
     status_flag: str = "FINAL",
 ) -> None:
-    """Render a KPI metric card; `None` values display as `—` with their status flag."""
+    """Render a KPI metric card; `None` values display as `N/A` with their status flag."""
     source_label, source_tone = SOURCE_BADGES.get(source_type, SOURCE_BADGES["official"])
     if value is None or (isinstance(value, float) and value != value):
-        shown = "—"
+        shown = MISSING_VALUE
     elif isinstance(value, int | float):
         shown = f"{value:,}"
     else:
@@ -156,7 +159,7 @@ def render_kpi_card(
     flag_badge = (
         "" if flag == "FINAL" else status_badge_html(flag, STATUS_FLAG_TONES.get(flag, "neutral"))
     )
-    context = " · ".join(part for part in (period, delta or "") if part)
+    context = " | ".join(part for part in (period, delta or "") if part)
     unit_html = (
         f'<span style="font-size:14px;font-weight:500;color:{COLORS["text_secondary"]};'
         f'margin-left:4px;">{html.escape(unit)}</span>'
@@ -168,10 +171,10 @@ def render_kpi_card(
         f'border-radius:8px;padding:16px;height:100%;">'
         f'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;'
         f'flex-wrap:wrap;">'
-        f'<span style="font-size:11px;font-weight:600;letter-spacing:0.05em;'
-        f'text-transform:uppercase;color:{COLORS["text_secondary"]};">{html.escape(label)}</span>'
+        f'<span style="font-size:13px;font-weight:500;'
+        f'color:{COLORS["text_secondary"]};">{html.escape(label)}</span>'
         f"{status_badge_html(source_label, source_tone)}</div>"
-        f'<div style="font-size:32px;line-height:1.1;font-weight:700;letter-spacing:-0.02em;'
+        f'<div style="font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.02em;'
         f'color:{COLORS["text_primary"]};font-variant-numeric:tabular-nums;margin-top:8px;">'
         f"{html.escape(shown)}{unit_html}</div>"
         f'<div style="font-size:12px;color:{COLORS["text_muted"]};margin-top:6px;">'
@@ -182,7 +185,7 @@ def render_kpi_card(
 
 def provenance_text(source: str, table: str, period: str, updated_at: str) -> str:
     """Return the standard one-line provenance string (docs/design.md §6.3)."""
-    return f"Source: {source} · Table: {table} · Period: {period} · Updated: {updated_at}"
+    return f"Source: {source} | Table: {table} | Period: {period} | Updated: {updated_at}"
 
 
 def render_provenance_footer(source: str, table: str, period: str, updated_at: str) -> None:
@@ -269,15 +272,17 @@ def apply_cerbi_chart_theme(
     )
     if provenance:
         # Pixel offset below the plot keeps the footer clear of ticks at any chart height.
+        wrapped = "<br>".join(html.escape(part) for part in provenance.split("\n"))
         fig.add_annotation(
-            text=html.escape(provenance),
+            text=wrapped,
             xref="paper",
             yref="paper",
             x=0,
             y=0,
-            yshift=-66,
+            yshift=-56,
             xanchor="left",
             yanchor="top",
+            align="left",
             showarrow=False,
             font={"size": 11, "color": COLORS["text_muted"]},
         )
@@ -285,18 +290,8 @@ def apply_cerbi_chart_theme(
 
 
 # ---------------------------------------------------------------------------
-# Bento layout (Stitch "Overview Dashboard (Bento Style)" reference, design.md tokens)
+# Bento layout helpers (flat cards, no nested pastel icon tiles)
 # ---------------------------------------------------------------------------
-
-TileTone = Literal["info", "success", "teal", "warning"]
-
-# (tile background, icon circle background) per tone — the Stitch pastel KPI sub-cards.
-TILE_TONES: Final[dict[str, tuple[str, str]]] = {
-    "info": ("#EFF6FF", "#1D4ED8"),
-    "success": ("#F0FDF4", "#15803D"),
-    "teal": ("#ECFEFF", "#0E7490"),
-    "warning": ("#FFFBEB", "#B45309"),
-}
 
 _BENTO_CSS = f"""
 <style>
@@ -306,42 +301,122 @@ _BENTO_CSS = f"""
   border-radius: 8px;
   padding: 20px;
 }}
-[class*="st-key-tile-"] {{
-  border-radius: 8px;
-  padding: 14px;
-  gap: 6px;
+.cerbi-metric {{
+  padding: 8px 0;
+  border-top: 1px solid {COLORS["border"]};
 }}
-[class*="st-key-tile-"] [data-testid="stMarkdownContainer"] span[role="img"] {{
-  color: #FFFFFF;
-  border-radius: 9999px;
-  padding: 6px;
-  font-size: 20px;
-  line-height: 1;
+.cerbi-metric-value {{
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: {COLORS["text_primary"]};
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
 }}
-{
-    "".join(
-        f'[class*="st-key-tile-{tone}-"] {{ background: {bg}; }}'
-        f'[class*="st-key-tile-{tone}-"] span[role="img"] {{ background: {icon}; }}'
-        for tone, (bg, icon) in TILE_TONES.items()
-    )
-}
-.cerbi-tile-value {{
-  font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em;
-  color: {COLORS["text_primary"]}; font-variant-numeric: tabular-nums;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  min-height: 2.5em;
+.cerbi-metric-label {{
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: {COLORS["text_secondary"]};
+  margin-top: 2px;
 }}
-.cerbi-tile-label {{ font-size: 12px; line-height: 1.4; color: {COLORS["text_secondary"]}; }}
-.cerbi-card-title {{ font-size: 16px; line-height: 1.35; font-weight: 600; color: {
-    COLORS["text_primary"]
-}; }}
-.cerbi-card-subtitle {{ font-size: 12px; line-height: 1.4; color: {COLORS["text_secondary"]}; }}
+.cerbi-metric-caption {{
+  font-size: 12px;
+  line-height: 1.35;
+  color: {COLORS["text_muted"]};
+  margin-top: 2px;
+}}
+.cerbi-kpi-strip {{
+  display: grid;
+  grid-template-columns: repeat(var(--kpi-cols, 4), minmax(0, 1fr));
+  background: {COLORS["bg_surface"]};
+  border: 1px solid {COLORS["border"]};
+  border-radius: 10px;
+  padding: 18px 8px;
+  margin-bottom: 16px;
+}}
+.cerbi-kpi-item {{
+  padding: 4px 20px;
+  border-right: 1px solid {COLORS["border"]};
+  min-width: 0;
+}}
+.cerbi-kpi-item:last-child {{
+  border-right: none;
+}}
+.cerbi-kpi-label {{
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: {COLORS["text_secondary"]};
+}}
+.cerbi-kpi-value {{
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: {COLORS["text_primary"]};
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-top: 4px;
+}}
+.cerbi-kpi-caption {{
+  font-size: 12px;
+  line-height: 1.35;
+  color: {COLORS["text_muted"]};
+  margin-top: 2px;
+}}
+@media (max-width: 960px) {{
+  .cerbi-kpi-strip {{
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }}
+  .cerbi-kpi-item:nth-child(2n) {{
+    border-right: none;
+  }}
+}}
+@media (max-width: 560px) {{
+  .cerbi-kpi-strip {{
+    grid-template-columns: 1fr;
+  }}
+  .cerbi-kpi-item {{
+    border-right: none;
+    border-bottom: 1px solid {COLORS["border"]};
+    padding: 10px 16px;
+  }}
+  .cerbi-kpi-item:last-child {{
+    border-bottom: none;
+  }}
+}}
+.cerbi-card-header {{
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}}
+.cerbi-card-header-text {{
+  min-width: 0;
+  flex: 1;
+}}
+.cerbi-card-title {{
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: {COLORS["text_primary"]};
+}}
+.cerbi-card-subtitle {{
+  font-size: 13px;
+  line-height: 1.45;
+  color: {COLORS["text_secondary"]};
+  margin-top: 2px;
+}}
 </style>
 """
 
 
 def inject_bento_styles() -> None:
-    """Add the bento card and tile styles once per page run (no visible output)."""
+    """Add the bento card and metric styles once per page run (no visible output)."""
     st.markdown(_BENTO_CSS, unsafe_allow_html=True)
 
 
@@ -363,155 +438,274 @@ def render_card_header(
         f'<div class="cerbi-card-subtitle">{html.escape(subtitle)}</div>' if subtitle else ""
     )
     st.markdown(
-        f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'
-        f'<div><div class="cerbi-card-title">{html.escape(title)}</div>{subtitle_html}</div>'
+        f'<div class="cerbi-card-header">'
+        f'<div class="cerbi-card-header-text">'
+        f'<div class="cerbi-card-title">{html.escape(title)}</div>{subtitle_html}</div>'
         f"{tag_html}</div>",
         unsafe_allow_html=True,
     )
 
 
-def render_kpi_tile(label: str, value: Any, caption: str, tone: TileTone, icon: str) -> None:
-    """Render a pastel KPI tile with a Material icon circle, value, label, and caption.
+def render_kpi_metric(label: str, value: Any, caption: str = "") -> None:
+    """Render a flat, unboxed KPI metric (no pastel card, no decorative icon circle).
 
-    `icon` is a Material Symbols name (e.g. "gavel"). `None` values display as "—".
+    `None` or NaN values display as `N/A`.
     """
-    shown = "—" if value is None or (isinstance(value, float) and value != value) else value
+    shown = (
+        MISSING_VALUE
+        if value is None or (isinstance(value, float) and value != value)
+        else value
+    )
     if isinstance(shown, int | float) and not isinstance(shown, bool):
         shown = f"{shown:,}"
-    with st.container(key=f"tile-{tone}-{_slug(label)}"):
-        st.markdown(f":material/{icon}:")
-        st.markdown(
-            f'<div class="cerbi-tile-value" title="{html.escape(str(shown))}">'
-            f"{html.escape(str(shown))}</div>"
-            f'<div class="cerbi-tile-label">{html.escape(label)}</div>'
-            f'<div class="cerbi-tile-label" style="color:{TILE_TONES[tone][1]};">'
-            f"{html.escape(caption)}</div>",
-            unsafe_allow_html=True,
+    caption_html = (
+        f'<div class="cerbi-metric-caption">{html.escape(caption)}</div>' if caption else ""
+    )
+    st.markdown(
+        f'<div class="cerbi-metric">'
+        f'<div class="cerbi-metric-value">{html.escape(str(shown))}</div>'
+        f'<div class="cerbi-metric-label">{html.escape(label)}</div>'
+        f"{caption_html}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_kpi_strip(items: list[tuple[str, Any, str]]) -> None:
+    """Render a full-width KPI bar with hairline vertical dividers (Path-style reference).
+
+    Each item is `(label, value, caption)`. Values never break mid-range (`white-space: nowrap`).
+    """
+    if not items:
+        return
+    cols = max(1, len(items))
+    cells: list[str] = []
+    for label, value, caption in items:
+        shown = (
+            MISSING_VALUE
+            if value is None or (isinstance(value, float) and value != value)
+            else value
         )
+        if isinstance(shown, int | float) and not isinstance(shown, bool):
+            shown = f"{shown:,}"
+        caption_html = (
+            f'<div class="cerbi-kpi-caption">{html.escape(caption)}</div>' if caption else ""
+        )
+        cells.append(
+            f'<div class="cerbi-kpi-item">'
+            f'<div class="cerbi-kpi-label">{html.escape(label)}</div>'
+            f'<div class="cerbi-kpi-value">{html.escape(str(shown))}</div>'
+            f"{caption_html}</div>"
+        )
+    st.markdown(
+        f'<div class="cerbi-kpi-strip" style="--kpi-cols:{cols};">{"".join(cells)}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------------------------
-# App shell: white sidebar + top bar (Stitch "Bento Shell")
+# App shell: clean white sidebar + accessible collapse/expand controls
 # ---------------------------------------------------------------------------
 
 # (label, Material Symbols icon, URL path or None while the page does not exist yet).
 NavItem = tuple[str, str, str | None]
+NavGroup = tuple[str, tuple[NavItem, ...]]
 
-PUBLIC_NAV: Final[tuple[NavItem, ...]] = (
-    ("Overview", "pie_chart", None),
-    ("Business Explorer", "leaderboard", None),
-    ("Regulation Explorer", "gavel", None),
-    ("Submit Activity", "post_add", None),
-    ("Admin Portal", "admin_panel_settings", None),
+PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
+    (
+        "Explorer",
+        (
+            ("Overview", "pie_chart", None),
+            ("Business Explorer", "leaderboard", None),
+            ("Regulation Explorer", "gavel", None),
+            ("Submit Activity", "post_add", None),
+        ),
+    ),
+    (
+        "Operations",
+        (("Admin Portal", "admin_panel_settings", None),),
+    ),
+)
+
+PUBLIC_NAV: Final[tuple[NavItem, ...]] = tuple(
+    item for _, items in PUBLIC_NAV_GROUPS for item in items
 )
 
 _SHELL_CSS = f"""
 <style>
+[data-testid="stHeader"] {{
+  background: transparent;
+}}
 [data-testid="stSidebar"] {{
   background: {COLORS["bg_surface"]};
   border-right: 1px solid {COLORS["border"]};
-  min-width: 240px; max-width: 240px;
+  min-width: 252px;
+  max-width: 252px;
+}}
+[data-testid="stSidebar"] > div:first-child {{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}}
+/* Make sidebar collapse and expand buttons clearly visible and accessible. */
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="stExpandSidebarButton"],
+[data-testid="collapsedControl"] button {{
+  background: {COLORS["bg_surface"]};
+  border: 1px solid {COLORS["border_strong"]};
+  border-radius: 6px;
+  color: {COLORS["text_primary"]};
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}}
+[data-testid="stSidebarCollapseButton"] button:hover,
+[data-testid="stExpandSidebarButton"]:hover,
+[data-testid="collapsedControl"] button:hover {{
+  background: {COLORS["bg_subtle"]};
+  border-color: {COLORS["primary"]};
+}}
+[data-testid="stSidebarCollapseButton"] button:focus-visible,
+[data-testid="stExpandSidebarButton"]:focus-visible,
+[data-testid="collapsedControl"] button:focus-visible {{
+  outline: 2px solid {COLORS["secondary"]};
+  outline-offset: 2px;
+}}
+[data-testid="collapsedControl"] {{
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
 }}
 .cerbi-icon {{
   font-family: "Material Symbols Rounded"; font-weight: 400; font-style: normal;
-  font-size: 20px; line-height: 1; display: inline-block; user-select: none;
+  font-size: 19px; line-height: 1; display: inline-block; user-select: none;
+  flex-shrink: 0;
 }}
-.cerbi-brand {{ display: flex; align-items: center; gap: 12px; padding: 4px 8px 20px; }}
+.cerbi-brand {{
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 6px 16px; margin-bottom: 12px;
+  border-bottom: 1px solid {COLORS["border"]};
+}}
 .cerbi-brand-mark {{
-  width: 36px; height: 36px; border-radius: 8px; background: {COLORS["primary"]};
+  width: 34px; height: 34px; border-radius: 6px; background: {COLORS["primary"]};
   color: #FFFFFF; display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
 }}
 .cerbi-brand-name {{
   font-size: 16px; font-weight: 600; color: {COLORS["text_primary"]}; line-height: 1.2;
 }}
 .cerbi-brand-sub {{ font-size: 12px; color: {COLORS["text_secondary"]}; }}
-.cerbi-nav {{ display: flex; flex-direction: column; gap: 8px; }}
+.cerbi-nav-group {{ margin-bottom: 16px; }}
+.cerbi-nav-group-label {{
+  font-size: 12px; font-weight: 500; color: {COLORS["text_muted"]};
+  padding: 0 12px 6px;
+}}
+.cerbi-nav {{ display: flex; flex-direction: column; gap: 2px; }}
 .cerbi-nav-item {{
-  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px;
   font-size: 13px; font-weight: 500; color: {COLORS["text_secondary"]}; text-decoration: none;
-  white-space: nowrap;
+  white-space: nowrap; border-left: 3px solid transparent;
+  transition: background-color 150ms ease, color 150ms ease;
 }}
 a.cerbi-nav-item:hover {{ background: {COLORS["bg_subtle"]}; color: {COLORS["text_primary"]}; }}
-.cerbi-nav-item.active {{ background: {COLORS["primary"]}; color: #FFFFFF; }}
-.cerbi-nav-item.soon {{ color: #94A3B8; cursor: not-allowed; }}
-.cerbi-cta {{
-  margin-top: 32px; background: {COLORS["primary"]}; color: #FFFFFF; border-radius: 8px;
-  padding: 16px; display: flex; flex-direction: column; align-items: center;
-  text-align: center; gap: 8px;
+.cerbi-nav-item.active {{
+  background: #EFF6FF; color: {COLORS["primary"]}; font-weight: 600;
+  border-left-color: {COLORS["primary"]}; border-radius: 0 6px 6px 0;
 }}
-.cerbi-cta-mark {{
-  width: 36px; height: 36px; border-radius: 8px; background: #FFFFFF; color: {COLORS["primary"]};
-  display: flex; align-items: center; justify-content: center;
+.cerbi-nav-item.soon {{ color: {COLORS["text_muted"]}; opacity: 0.72; cursor: default; }}
+.cerbi-nav-soon-tag {{
+  margin-left: auto; font-size: 11px; font-weight: 400; color: {COLORS["text_muted"]};
 }}
-.cerbi-cta-title {{ font-size: 16px; font-weight: 600; }}
-.cerbi-cta-text {{ font-size: 12px; line-height: 1.4; }}
-.cerbi-cta-button {{
-  width: 100%; height: 36px; border-radius: 6px; background: #FFFFFF; color: {COLORS["primary"]};
-  font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: center;
-  text-decoration: none;
+.cerbi-sidebar-footer {{
+  margin-top: 24px; padding: 12px 12px 0;
+  border-top: 1px solid {COLORS["border"]};
+  font-size: 12px; line-height: 1.45; color: {COLORS["text_muted"]};
 }}
-.cerbi-cta-button.soon {{ opacity: 0.6; cursor: not-allowed; }}
-[class*="st-key-topbar"] {{
-  background: {COLORS["bg_surface"]};
-  border: 1px solid {COLORS["border"]};
-  border-radius: 8px;
-  padding: 10px 20px;
+.cerbi-page-header {{
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }}
-.cerbi-topbar-title {{
-  font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em;
+.cerbi-page-title {{
+  font-size: 26px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: {COLORS["text_primary"]};
+  margin: 0;
 }}
-.cerbi-topbar-sub {{ font-size: 12px; color: {COLORS["text_secondary"]}; }}
-.block-container {{ padding-top: 2rem; }}
+.cerbi-page-sub {{
+  font-size: 14px;
+  line-height: 1.45;
+  color: {COLORS["text_secondary"]};
+  margin-top: 4px;
+}}
+.block-container {{
+  padding-top: 3.5rem;
+  padding-bottom: 2.5rem;
+  max-width: 1440px;
+}}
 </style>
 """
 
 
 def _nav_item_html(label: str, icon: str, url: str | None, active: bool) -> str:
     icon_html = f'<span class="cerbi-icon" aria-hidden="true">{html.escape(icon)}</span>'
-    inner = f"{icon_html}{html.escape(label)}"
+    inner = f"{icon_html}<span>{html.escape(label)}</span>"
     if active:
         return f'<span class="cerbi-nav-item active" aria-current="page">{inner}</span>'
     if url:
         href = html.escape(url, quote=True)
         return f'<a class="cerbi-nav-item" href="{href}" target="_self">{inner}</a>'
     return (
-        f'<span class="cerbi-nav-item soon" title="Coming soon" aria-disabled="true">{inner}</span>'
+        f'<span class="cerbi-nav-item soon" title="Coming soon" aria-disabled="true">'
+        f'{inner}<span class="cerbi-nav-soon-tag">Soon</span></span>'
     )
 
 
-def render_sidebar_shell(active: str, nav: tuple[NavItem, ...] = PUBLIC_NAV) -> None:
-    """Render the CERBI white sidebar: brand, pill navigation, and the Submit Activity card.
+def render_sidebar_shell(
+    active: str,
+    nav: tuple[NavItem, ...] | None = None,
+    *,
+    groups: tuple[NavGroup, ...] = PUBLIC_NAV_GROUPS,
+) -> None:
+    """Render the CERBI white sidebar with brand, grouped navigation, and footer.
 
-    Pages without a URL yet are shown greyed out as "Coming soon" instead of dead links.
+    Pages without a URL yet are shown muted with a quiet `Soon` label instead of dead links.
     """
-    items = "".join(_nav_item_html(label, icon, url, label == active) for label, icon, url in nav)
-    submit_url = next((url for label, _, url in nav if label == "Submit Activity"), None)
-    button = (
-        f'<a class="cerbi-cta-button" href="{html.escape(submit_url, quote=True)}" '
-        'target="_self">Submit Report</a>'
-        if submit_url
-        else '<span class="cerbi-cta-button soon" title="Coming soon">Coming soon</span>'
+    sections = [("Navigation", nav)] if nav is not None else list(groups)
+    groups_html = "".join(
+        f'<div class="cerbi-nav-group">'
+        f'<div class="cerbi-nav-group-label">{html.escape(heading)}</div>'
+        f'<nav class="cerbi-nav" aria-label="{html.escape(heading)}">'
+        + "".join(_nav_item_html(label, icon, url, label == active) for label, icon, url in items)
+        + "</nav></div>"
+        for heading, items in sections
     )
     st.sidebar.markdown(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
         '<div><div class="cerbi-brand-name">CERBI</div>'
         '<div class="cerbi-brand-sub">Cambodia Explorer</div></div></div>'
-        f'<nav class="cerbi-nav" aria-label="Primary navigation">{items}</nav>'
-        '<div class="cerbi-cta"><div class="cerbi-cta-mark">'
-        '<span class="cerbi-icon" aria-hidden="true">add_business</span></div>'
-        '<div class="cerbi-cta-title">Submit Activity</div>'
-        '<div class="cerbi-cta-text">Report new filings to the live CDC stream</div>'
-        f"{button}</div>",
+        f"{groups_html}"
+        '<div class="cerbi-sidebar-footer">Public Portal<br>Official regulatory data</div>',
         unsafe_allow_html=True,
     )
 
 
-def render_topbar_title(title: str, subtitle: str = "") -> None:
-    """Title block for the top bar (place inside a `st.container(key="topbar…")`)."""
-    sub = f'<div class="cerbi-topbar-sub">{html.escape(subtitle)}</div>' if subtitle else ""
+def render_topbar_title(title: str, subtitle: str = "", badge: str | None = None) -> None:
+    """Clean page title block rendered directly on the canvas (no clipping border box)."""
+    sub = f'<div class="cerbi-page-sub">{html.escape(subtitle)}</div>' if subtitle else ""
+    badge_html = status_badge_html(badge, "info", show_icon=False) if badge else ""
     st.markdown(
-        f'<div class="cerbi-topbar-title">{html.escape(title)}</div>{sub}',
+        f'<div class="cerbi-page-header">'
+        f'<div><h1 class="cerbi-page-title">{html.escape(title)}</h1>{sub}</div>'
+        f"{badge_html}</div>",
         unsafe_allow_html=True,
     )

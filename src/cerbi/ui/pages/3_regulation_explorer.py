@@ -77,19 +77,23 @@ def _is_missing(value: Any) -> bool:
 
 
 def format_date(value: Any) -> str:
-    """Format a date-like value as `YYYY-MM-DD`; missing values become `—`."""
+    """Format a date-like value as `YYYY-MM-DD`; missing values become `Not recorded`."""
     if _is_missing(value):
-        return "—"
+        return ui.MISSING_TEXT
     if isinstance(value, dt.datetime):
         return value.date().isoformat()
     if isinstance(value, dt.date):
         return value.isoformat()
     parsed = pd.to_datetime(value, errors="coerce")
-    return "—" if pd.isna(parsed) else parsed.date().isoformat()
+    return ui.MISSING_TEXT if pd.isna(parsed) else parsed.date().isoformat()
 
 
 def format_text(value: Any) -> str:
-    return "—" if _is_missing(value) or not str(value).strip() else str(value).strip()
+    return (
+        ui.MISSING_TEXT
+        if _is_missing(value) or not str(value).strip()
+        else str(value).strip()
+    )
 
 
 def highlight_items(value: Any) -> list[str]:
@@ -112,14 +116,14 @@ def is_web_url(value: Any) -> bool:
 
 def display_name(row: pd.Series) -> str:
     short = format_text(row.get("short_name"))
-    return short if short != "—" else format_text(row.get("title"))
+    return short if short != ui.MISSING_TEXT else format_text(row.get("title"))
 
 
 def latest_update(df: pd.DataFrame) -> str:
     if df.empty or "updated_at" not in df.columns:
-        return "—"
+        return ui.MISSING_TEXT
     stamps = pd.to_datetime(df["updated_at"], errors="coerce", utc=True).dropna()
-    return "—" if stamps.empty else stamps.max().strftime("%Y-%m-%d %H:%M UTC")
+    return ui.MISSING_TEXT if stamps.empty else stamps.max().strftime("%Y-%m-%d %H:%M UTC")
 
 
 def year_span(df: pd.DataFrame) -> str | None:
@@ -127,7 +131,7 @@ def year_span(df: pd.DataFrame) -> str | None:
     if years.empty:
         return None
     first, last = int(years.min()), int(years.max())
-    return str(first) if first == last else f"{first}–{last}"
+    return str(first) if first == last else f"{first}-{last}"
 
 
 def latest_in_effect(df: pd.DataFrame) -> pd.Series | None:
@@ -178,8 +182,18 @@ def padded_date_range(dates: list[pd.Timestamp]) -> list[pd.Timestamp] | None:
 
 
 def timeline_height(rows: int) -> int:
-    """Fixed height for small result sets so filtering never makes the card jump."""
+    """Compact height for 1 row, fixed base height for 2-6 rows, scaled beyond 6."""
+    if rows <= 1:
+        return 260
     return TIMELINE_BASE_HEIGHT if rows <= 6 else 48 * rows + 72
+
+
+def timeline_provenance(updated_at: str) -> str:
+    """Two-line provenance string so Plotly never clips it horizontally."""
+    return (
+        f"Source: ODC (curated) | Table: {TABLE_NAME}\n"
+        f"Period: promulgation dates | Updated: {updated_at}"
+    )
 
 
 def build_timeline_figure(df: pd.DataFrame, updated_at: str) -> tuple[go.Figure, int]:
@@ -200,7 +214,7 @@ def build_timeline_figure(df: pd.DataFrame, updated_at: str) -> tuple[go.Figure,
         all_dates.extend(d for d in (promulgated, effective) if not pd.isna(d))
         hover = (
             f"<b>{format_text(row.get('title'))}</b><br>"
-            f"{format_text(row.get('regulation_type'))} · {format_text(row.get('document_ref'))}"
+            f"{format_text(row.get('regulation_type'))} | {format_text(row.get('document_ref'))}"
             f"<br>Promulgated: {format_date(promulgated)}"
             f"<br>Effective: {format_date(effective)}<extra></extra>"
         )
@@ -254,15 +268,20 @@ def build_timeline_figure(df: pd.DataFrame, updated_at: str) -> tuple[go.Figure,
         subtitle="Promulgation and effective dates (reference timeline)",
         x_title="Date",
         height=timeline_height(len(labels)),
-        provenance=ui.provenance_text(SOURCE_LABEL, TABLE_NAME, "promulgation dates", updated_at),
+        provenance=timeline_provenance(updated_at),
     )
     return fig, undated
 
 
-def build_topic_figure(df: pd.DataFrame) -> go.Figure:
-    """Small horizontal bar chart: matching regulations per category tag."""
+def topic_counts(df: pd.DataFrame) -> pd.Series:
+    """Return matching regulation counts per recorded category tag, sorted ascending."""
     topics = df["category"].map(format_text)
-    counts = topics[topics != "—"].value_counts().sort_values()
+    return topics[topics != ui.MISSING_TEXT].value_counts().sort_values()
+
+
+def build_topic_figure(df: pd.DataFrame) -> go.Figure:
+    """Horizontal bar chart: matching regulations per category tag."""
+    counts = topic_counts(df)
     fig = go.Figure(
         go.Bar(
             x=counts.values,
@@ -272,17 +291,16 @@ def build_topic_figure(df: pd.DataFrame) -> go.Figure:
             text=counts.values,
             textposition="outside",
             hovertemplate="%{y}: %{x} regulation(s)<extra></extra>",
-            # Same bar thickness whether 1 or 4+ topics are shown.
-            width=0.5 * min(max(len(counts), 1), 4) / 4,
+            width=0.55,
         )
     )
     ui.apply_cerbi_chart_theme(
         fig,
         title="Regulations by topic",
         subtitle="Category tags in the current selection",
-        height=210,
+        height=max(200, 44 * len(counts) + 96),
     )
-    fig.update_layout(margin={"l": 8, "r": 24, "t": 64, "b": 8}, showlegend=False)
+    fig.update_layout(margin={"l": 8, "r": 28, "t": 68, "b": 8}, showlegend=False)
     fig.update_xaxes(
         visible=False, range=[0, max(int(counts.max()) if len(counts) else 1, 1) * 1.25]
     )
@@ -295,61 +313,63 @@ def build_topic_figure(df: pd.DataFrame) -> go.Figure:
 # ---------------------------------------------------------------------------
 
 
-def render_facet(df: pd.DataFrame, filters: RegulationFilters, facet: str) -> None:
+def render_facet(df: pd.DataFrame, filters: RegulationFilters, facet: str) -> bool:
+    """Render full-width wrapping pill filters for `facet`. Returns False when empty."""
     options = facet_options(df, filters, facet)
     if not options:
-        st.caption(FACETS[facet])
-        st.caption("No tags recorded for the current selection.")
-        return
+        return False
     counts = dict(options)
     st.pills(
         FACETS[facet],
         options=[value for value, _ in options],
-        format_func=lambda value: f"{value} · {counts.get(value, 0)}",
+        format_func=lambda value: f"{value} ({counts.get(value, 0)})",
         selection_mode="multi",
         key=facet_key(facet),
         help=FACET_HELP[facet],
+        wrap=True,
+    )
+    return True
+
+
+def render_header() -> None:
+    """Clean page title rendered directly on the canvas with zero border clipping."""
+    ui.render_topbar_title(
+        "Regulation Explorer",
+        "Key Cambodian commercial and investment laws",
+        badge="Official (ODC)",
     )
 
 
-def render_topbar(df: pd.DataFrame | None) -> None:
-    """Stitch-style top bar: page title, regulation search, and portal badges."""
-    with st.container(key="topbar"):
-        title_col, search_col, badge_col = st.columns([4, 6, 3], vertical_alignment="center")
-        with title_col:
-            ui.render_topbar_title(
-                "Regulation Explorer", "Key Cambodian commercial and investment laws"
-            )
-        with search_col:
-            if df is not None and not df.empty:
-                # Always searches every regulation; picking one clears tags that conflict.
-                choices = dict(regulation_options(df, RegulationFilters()))
-                st.selectbox(
-                    "Find a regulation",
-                    options=list(choices),
-                    format_func=lambda rid: choices.get(rid, rid),
-                    index=None,
-                    key=KEY_PICK,
-                    placeholder="Search regulations, e.g. commerce, tax…",
-                    label_visibility="collapsed",
-                )
-        with badge_col:
-            st.markdown(
-                ui.status_badge_html("Official · ODC", "info", show_icon=False)
-                + " "
-                + ui.status_badge_html("Public Portal", "live", show_icon=False),
-                unsafe_allow_html=True,
-            )
+def render_kpi_overview(result: pd.DataFrame, total: int) -> None:
+    """Full-width segmented KPI strip (Path dashboard reference, no mid-year wrapping)."""
+    types = result["regulation_type"].map(format_text)
+    type_count = int(types[types != ui.MISSING_TEXT].nunique())
+    topics = result["category"].map(format_text)
+    points = sum(len(highlight_items(v)) for v in result["compliance_highlights"])
+    span_caption = f"{type_count} type(s)" if type_count else "effective span"
+    ui.render_kpi_strip(
+        [
+            ("Matching regulations", f"{len(result)} of {total}", "in current selection"),
+            ("Topics covered", int(topics[topics != ui.MISSING_TEXT].nunique()), "category tags"),
+            ("Effective years", year_span(result), span_caption),
+            ("Compliance points", points, "key obligations"),
+        ]
+    )
 
 
 def render_filter_card(df: pd.DataFrame, filters: RegulationFilters) -> None:
     with ui.bento_card("filters"):
-        head_col, reset_col = st.columns([10, 2], vertical_alignment="center")
-        with head_col:
-            ui.render_card_header(
-                "Explore regulations",
-                "Pick tags to narrow the list. Only options that still have matching "
-                "regulations are shown, with their counts.",
+        search_col, reset_col = st.columns([10, 2], vertical_alignment="bottom")
+        with search_col:
+            # Always searches every regulation; picking one clears tags that conflict.
+            choices = dict(regulation_options(df, RegulationFilters()))
+            st.selectbox(
+                "Find a regulation",
+                options=list(choices),
+                format_func=lambda rid: choices.get(rid, rid),
+                index=None,
+                key=KEY_PICK,
+                placeholder="Search by name, e.g. commerce, tax, investment...",
             )
         with reset_col:
             st.button(
@@ -359,101 +379,101 @@ def render_filter_card(df: pd.DataFrame, filters: RegulationFilters) -> None:
                 width="stretch",
                 help="Clear the search and all tags",
             )
-        facets = list(FACETS)
-        for row in (facets[:2], facets[2:]):
-            for column, facet in zip(st.columns([3, 2]), row, strict=True):
-                with column:
-                    render_facet(df, filters, facet)
+        available = [facet for facet in FACETS if facet_options(df, filters, facet)]
+        missing = [FACETS[facet] for facet in FACETS if facet not in available]
+        # Give each facet its own full-width row so pills wrap cleanly and never clip.
+        for facet in available:
+            render_facet(df, filters, facet)
+        if missing:
+            st.caption(f"No tags recorded for: {', '.join(missing)}.")
 
 
-def render_summary_row(result: pd.DataFrame, total: int) -> None:
-    summary_col, spotlight_col = st.columns([7, 5])
+def render_overview_row(result: pd.DataFrame) -> None:
+    topic_col, spotlight_col = st.columns([5, 7])
     latest = latest_in_effect(result)
-    with summary_col, ui.bento_card("summary", height="stretch"):
-        ui.render_card_header(
-            "Regulation summary",
-            "Curated commercial and investment laws from ODC",
-            tag="Official · ODC",
-        )
-        tiles = st.columns(4)
-        types = result["regulation_type"].map(format_text)
-        topics = result["category"].map(format_text)
-        with tiles[0]:
-            ui.render_kpi_tile(
-                "Matching", f"{len(result)} of {total}", "regulations", "info", "gavel"
+    counts = topic_counts(result)
+    with topic_col, ui.bento_card("topics", height="stretch"):
+        if len(counts) >= 2:
+            st.plotly_chart(
+                build_topic_figure(result),
+                width="stretch",
+                config={**ui.PLOTLY_CONFIG, "displayModeBar": False},
+                key="reg_topics",
             )
-        with tiles[1]:
-            ui.render_kpi_tile(
-                "Topics", topics[topics != "—"].nunique(), "category tags", "success", "sell"
-            )
-        with tiles[2]:
-            ui.render_kpi_tile(
-                "Effective years",
-                year_span(result),
-                f"{types[types != '—'].nunique()} type(s)",
-                "teal",
-                "calendar_month",
-            )
-        with tiles[3]:
-            points = sum(len(highlight_items(v)) for v in result["compliance_highlights"])
-            ui.render_kpi_tile(
-                "Compliance points", points, "key obligations", "warning", "checklist"
-            )
-        st.plotly_chart(
-            build_topic_figure(result),
-            width="stretch",
-            config={**ui.PLOTLY_CONFIG, "displayModeBar": False},
-            key="reg_topics",
-        )
+        else:
+            ui.render_card_header("Regulations by topic", "Category tags in the current selection")
+            if len(counts) == 1:
+                st.markdown(f"**{counts.index[0]}** ({int(counts.iloc[0])} regulation(s))")
+            else:
+                st.caption("No category tags recorded for the current selection.")
 
     with spotlight_col, ui.bento_card("spotlight", height="stretch"):
         if latest is None:
             ui.render_card_header("Latest regulation in effect")
             st.caption("No effective dates recorded for the current selection.")
             return
+        meta_parts = [
+            part
+            for part in (
+                format_text(latest.get("regulation_type")),
+                format_text(latest.get("document_ref")),
+            )
+            if part != ui.MISSING_TEXT
+        ]
+        category = format_text(latest.get("category"))
         ui.render_card_header(
             "Latest regulation in effect",
-            f"{format_text(latest.get('regulation_type'))} · "
-            f"{format_text(latest.get('document_ref'))}",
-            tag=format_text(latest.get("category")),
+            " | ".join(meta_parts),
+            tag=category if category != ui.MISSING_TEXT else None,
             tone="neutral",
         )
-        st.markdown(f"**{ui.escape_markdown(format_text(latest.get('title')))}**")
+        st.markdown(f"### {ui.escape_markdown(format_text(latest.get('title')))}")
         st.caption(
-            f"Promulgated {format_date(latest.get('promulgated_date'))} · "
-            f"Effective {format_date(latest.get('effective_date'))}"
+            f"Promulgated: {format_date(latest.get('promulgated_date'))} | "
+            f"Effective: {format_date(latest.get('effective_date'))}"
         )
+        summary = format_text(latest.get("summary"))
+        if summary != ui.MISSING_TEXT:
+            st.markdown(ui.escape_markdown(summary))
         items = highlight_items(latest.get("compliance_highlights"))[:2]
         if items:
             st.markdown("\n".join(f"- {ui.escape_markdown(item)}" for item in items))
         url = latest.get("source_url")
         if is_web_url(url):
-            st.link_button("View on ODC ↗", str(url).strip(), type="secondary")
+            st.link_button("View on ODC", str(url).strip(), type="secondary")
 
 
 def render_detail_card(row: pd.Series) -> None:
     with ui.bento_card(f"reg-{format_text(row.get('regulation_id'))}", height="stretch"):
-        badges = [ui.status_badge_html(format_text(row.get("regulation_type")), "info")]
-        if format_text(row.get("category")) != "—":
-            badges.append(
-                ui.status_badge_html(format_text(row.get("category")), "neutral", show_icon=False)
-            )
+        badges: list[str] = []
+        reg_type = format_text(row.get("regulation_type"))
+        if reg_type != ui.MISSING_TEXT:
+            badges.append(ui.status_badge_html(reg_type, "info", show_icon=False))
+        category = format_text(row.get("category"))
+        if category != ui.MISSING_TEXT:
+            badges.append(ui.status_badge_html(category, "neutral", show_icon=False))
         flag = format_text(row.get("status_flag")).upper()
-        if flag not in {"—", "FINAL"}:
+        if flag not in {ui.MISSING_TEXT.upper(), "FINAL"}:
             badges.append(ui.status_badge_html(flag, ui.STATUS_FLAG_TONES.get(flag, "neutral")))
-        st.markdown(" ".join(badges), unsafe_allow_html=True)
-        st.markdown(f"**{ui.escape_markdown(format_text(row.get('title')))}**")
+        if badges:
+            st.markdown(" ".join(badges), unsafe_allow_html=True)
+        st.markdown(f"### {ui.escape_markdown(format_text(row.get('title')))}")
 
-        left, right = st.columns(2)
-        with left:
-            st.caption(f"Promulgated · **{format_date(row.get('promulgated_date'))}**")
-            st.caption(f"Document ref. · **{format_text(row.get('document_ref'))}**")
-        with right:
-            st.caption(f"Effective · **{format_date(row.get('effective_date'))}**")
-            st.caption(f"Implemented by · **{format_text(row.get('implementing_body'))}**")
+        fields = [
+            ("Promulgated", format_date(row.get("promulgated_date"))),
+            ("Effective", format_date(row.get("effective_date"))),
+            ("Document ref.", format_text(row.get("document_ref"))),
+            ("Implemented by", format_text(row.get("implementing_body"))),
+        ]
+        present = [(label, value) for label, value in fields if value != ui.MISSING_TEXT]
+        if present:
+            meta_cols = st.columns(min(len(present), 2))
+            for idx, (label, value) in enumerate(present):
+                with meta_cols[idx % len(meta_cols)]:
+                    st.caption(f"{label}: **{value}**")
 
         summary = format_text(row.get("summary"))
-        if summary != "—":
+        if summary != ui.MISSING_TEXT:
             st.markdown(ui.escape_markdown(summary))
 
         items = highlight_items(row.get("compliance_highlights"))
@@ -466,27 +486,12 @@ def render_detail_card(row: pd.Series) -> None:
         url = row.get("source_url")
         if is_web_url(url):
             st.link_button(
-                "View source on ODC ↗",
+                "View source on ODC",
                 str(url).strip(),
                 help="Opens the Open Development Cambodia record in a new tab.",
             )
         else:
             ui.render_status_badge("Source link unavailable", "warning")
-
-
-def build_table(df: pd.DataFrame) -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "Short name": df["short_name"].map(format_text),
-            "Title": df["title"].map(format_text),
-            "Type": df["regulation_type"].map(format_text),
-            "Category": df["category"].map(format_text),
-            "Promulgated": df["promulgated_date"].map(format_date),
-            "Effective": df["effective_date"].map(format_date),
-            "Document ref.": df["document_ref"].map(format_text),
-            "Source": df["source_url"].where(df["source_url"].map(is_web_url), None),
-        }
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -495,21 +500,21 @@ def build_table(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Regulation Explorer · CERBI", layout="wide")
+    st.set_page_config(page_title="Regulation Explorer | CERBI", layout="wide")
     ui.inject_bento_styles()
     ui.render_sidebar_shell(active="Regulation Explorer")
 
     try:
         df = load_regulations()
     except Exception:
-        render_topbar(None)
+        render_header()
         st.error(
             "Regulation data is unavailable right now. Check that ClickHouse is running "
             "and `dim_regulation` has been seeded, then reload the page."
         )
         return
     if df.empty:
-        render_topbar(None)
+        render_header()
         ui.render_empty_state(
             "No regulations have been loaded yet. Run `python -m cerbi.db.seed` and reload."
         )
@@ -520,37 +525,41 @@ def main() -> None:
     write_state(filters)
     result = apply_filters(df, filters)
 
-    render_topbar(df)
+    render_header()
+    render_kpi_overview(result, len(df))
     render_filter_card(df, filters)
-    render_summary_row(result, len(df))
 
     updated_at = latest_update(df)
-    with ui.bento_card("timeline"):
-        fig, undated = build_timeline_figure(result, updated_at)
-        st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, key="reg_timeline")
-        if undated:
-            st.caption(f"{undated} matching regulation(s) have no recorded dates.")
-        st.caption(CONTEXT_NOTE)
-
-    st.markdown(f"#### Regulations ({len(result)})")
     rows = [row for _, row in result.iterrows()]
-    for start in range(0, len(rows), 2):
-        for column, row in zip(st.columns(2), rows[start : start + 2], strict=False):
-            with column:
-                render_detail_card(row)
 
-    with st.expander("All matching records (table)"):
-        st.dataframe(
-            build_table(result),
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "Source": st.column_config.LinkColumn(
-                    "Source", display_text="Open ODC record", help="Open Development Cambodia"
-                ),
-            },
-        )
-    ui.render_provenance_footer(SOURCE_LABEL, TABLE_NAME, year_span(result) or "—", updated_at)
+    if len(rows) == 1:
+        st.caption(f"Showing 1 of {len(df)} regulations. Clear search or tags above to view all.")
+        render_detail_card(rows[0])
+        with ui.bento_card("timeline"):
+            fig, undated = build_timeline_figure(result, updated_at)
+            st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, key="reg_timeline")
+            if undated:
+                st.caption(f"{undated} matching regulation(s) have no recorded dates.")
+            st.caption(CONTEXT_NOTE)
+    else:
+        render_overview_row(result)
+        with ui.bento_card("timeline"):
+            fig, undated = build_timeline_figure(result, updated_at)
+            st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, key="reg_timeline")
+            if undated:
+                st.caption(f"{undated} matching regulation(s) have no recorded dates.")
+            st.caption(CONTEXT_NOTE)
+        st.markdown(f"#### Regulations ({len(result)})")
+        for start in range(0, len(rows), 2):
+            pair = rows[start : start + 2]
+            cols = st.columns(2) if len(pair) == 2 else st.columns(1)
+            for column, row in zip(cols, pair, strict=False):
+                with column:
+                    render_detail_card(row)
+
+    ui.render_provenance_footer(
+        SOURCE_LABEL, TABLE_NAME, year_span(result) or ui.MISSING_VALUE, updated_at
+    )
 
 
 main()

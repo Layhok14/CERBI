@@ -337,6 +337,9 @@ Keep visual tokens and reusable widgets in `src/cerbi/ui/components.py` and impo
 - **Component Helpers:**
   - `render_page_header(title, subtitle, source_badge=None)`
   - `render_kpi_card(label, value, unit, period, source_type, delta=None, status_flag="FINAL")`
+  - `render_kpi_strip(items)`
+  - `render_kpi_metric(label, value, caption="")`
+  - `render_card_header(title, subtitle="", tag=None, tone="info")`
   - `render_status_badge(label, tone="neutral")`
   - `render_provenance_footer(source, table, period, updated_at)`
   - `render_empty_state(message, on_reset=None)`
@@ -347,10 +350,42 @@ Keep visual tokens and reusable widgets in `src/cerbi/ui/components.py` and impo
 
 Before opening a PR for a new page in `src/cerbi/ui/pages/`:
 
-1. Uses `st.set_page_config(layout="wide")` and standard header → filter bar → KPI strip → chart → table order.
+1. Uses `st.set_page_config(layout="wide")` and standard header, filter bar, KPI strip, chart, and table order.
 2. Uses tokens from `src/cerbi/ui/components.py` rather than hardcoded hex colors.
-3. Disables unsupported filters dynamically with explanatory tooltips.
-4. Labels every KPI and chart with source (`Official · DataEF` vs. `Live · CDC`), unit, reporting period, and last update timestamp.
+3. Disables unsupported filters dynamically with explanatory tooltips, and collapses facets that have no recorded tags into one note.
+4. Labels every KPI and chart with source (`Official (DataEF)` vs. `Live (CDC)`), unit, reporting period, and last update timestamp.
 5. Keeps flow and stock measures on separate axes and renders regulatory milestones without causal wording.
-6. Handles `NULL`/SDMX flags, loading, empty, and error states cleanly without raw stack traces.
-7. Verified at desktop (`>= 1200px`) and narrow (`< 768px`) widths with no horizontal page overflow.
+6. Handles `NULL`/SDMX flags (`N/A` or `Not recorded`), loading, empty, and error states cleanly without raw stack traces.
+7. Passes the Anti-Slop & Human-Readable UI Rules (§10): no pastel icon tiles, no nested cards, no em-dashes, no clipped text.
+8. Verified at desktop (`>= 1200px`) and narrow (`< 768px`) widths with no horizontal page overflow.
+
+---
+
+## 10. Anti-Slop & Human-Readable UI Rules
+
+Every page, component, and UI string must be clear, calm, and usable for real people. Do not ship templated defaults.
+
+### 10.1 Visual Restraint (No AI Slop)
+
+- **No nested cards:** Do not place bordered or tinted KPI sub-cards inside another bento card. Use flat `render_kpi_metric` blocks separated by whitespace and subtle `#E2E8F0` hairline rules.
+- **No pastel icon tiles:** Do not pair rainbow pastel backgrounds with saturated circular icons for neutral metrics.
+- **No status colors on neutral data:** Reserve green, amber, and red strictly for real status or directional meaning (`FINAL`, `PROVISIONAL`, `ERROR`, consumer lag). Neutral counts (matching rows, topics, years, compliance points) use neutral ink (`#0F172A`, `#475569`, `#64748B`).
+- **No decorative promo boxes for unbuilt features:** Do not render dark hero CTA cards or disabled primary buttons for pages that do not exist yet. Show unbuilt navigation items as muted rows with a quiet `Soon` label.
+- **No clipped or truncated KPI text:** Never apply `overflow: hidden`, `-webkit-line-clamp`, or cramped fixed heights to metric values, labels, or captions.
+- **No badge spam:** Show only badges that communicate source, real status, or record type. Use sentence case for labels and badges instead of tracked `ALL-CAPS`.
+- **No arrow suffixes on buttons:** Write plain active verbs (`View on ODC`, `Reset`, `Export CSV`), not `View on ODC ↗` or `Open ->`.
+- **No hidden core components:** Do not hide primary data, summaries, or visualizations behind `st.expander`, drawers, or extra toggle buttons. Render useful content directly on the page and remove redundant duplicate tables.
+- **Adaptive single-result layout:** When filters narrow results down to 1 item, switch from the aggregate summary/spotlight grid to a single full-width detail card so the item is never duplicated and half the screen is never left empty.
+- **Visible sidebar controls & grouped nav:** Group sidebar links under plain section labels (`Explorer`, `Operations`) and style both the collapse and expand sidebar toggle buttons with clear borders, hover states, and `:focus-visible` outlines. Keep generous top padding (at least `3.5rem`) so headers never clip when the sidebar collapses.
+- **No clipped chart footers:** Wrap long Plotly provenance annotations across 2 lines so source metadata never clips horizontally.
+- **Full-width KPI strip & non-clipping pills:** Place 3 to 5 top-level metrics inside one full-width `render_kpi_strip` bar separated by subtle vertical `#E2E8F0` dividers (with `white-space: nowrap` on values so date ranges like `2005-2023` never break mid-year). Give each `st.pills` filter facet its own full-width row with `wrap=True` so options never clip behind neighboring columns.
+
+### 10.2 Copy & Punctuation (No Em-Dash Rule)
+
+- **No em-dashes (`—`):** Do not use em-dashes in UI copy, labels, subtitles, dropdown options, or missing-value placeholders.
+  - Missing numeric values: display `N/A` (or `ui.MISSING_VALUE`).
+  - Missing dates or text fields: display `Not recorded` (or `ui.MISSING_TEXT`), or omit optional empty metadata parts instead of rendering placeholder separators.
+  - Combining labels: use a colon (`LCE 2005: Law on Commercial Enterprises`), parentheses (`Official (ODC)`), or a vertical bar (`|`) in provenance/metadata lines.
+- **Reduce middle-dot strings (`·`):** Avoid chaining metadata with `·` across headers and captions. Prefer explicit `Label: Value` pairs or clean ` | ` separators when two facts share one line.
+- **Plain human language:** Name controls by what users do (`Find a regulation`, `Reset`), not internal system jargon. Explain empty states with one clear sentence telling the user what to do next.
+- **Skip redundant charts:** Do not render a full bar chart for 0 or 1 category. Show a single concise summary line instead, and render the chart when comparing 2 or more categories.

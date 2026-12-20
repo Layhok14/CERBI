@@ -107,7 +107,7 @@ def regulation_options(df: pd.DataFrame, filters: RegulationFilters) -> list[tup
     for _, row in rows.iterrows():
         short = str(row.get("short_name") or "").strip()
         title = str(row.get("title") or "").strip()
-        label = f"{short} — {title}" if short and short != title else title or short
+        label = f"{short}: {title}" if short and short != title else title or short
         options.append((str(row["regulation_id"]), label))
     return sorted(options, key=lambda item: item[1].lower())
 
