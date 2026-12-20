@@ -8,6 +8,7 @@ Read the relevant doc before changing code or specs in that area:
 - `docs/architecture.md` — directory layout and module placement.
 - `docs/pipeline.md` — official data sources, DataEF IDs, ClickHouse tables, and dual-path flow.
 - `docs/rules.md` — layer boundaries, ETL/CDC contracts, DB standards, and security rules.
+- `docs/design.md` — visual tokens, layout, UI anti-slop rules, and no-em-dash copy rules.
 - `docs/scope.md` — project scope and boundaries.
 - `docs/test_options.md` — test commands for each implemented part of the pipeline.
 - `CONTRIBUTING.md` — branch prefixes (`feat/`, `infra/`, `fix/`, `docs/`), Conventional Commits, and PR checks.
