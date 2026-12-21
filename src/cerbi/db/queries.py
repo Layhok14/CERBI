@@ -367,3 +367,49 @@ def get_pipeline_run_history(
         rows = cur.fetchall()
         columns = [desc.name for desc in cur.description] if cur.description else None
     return pd.DataFrame(rows, columns=columns)
+
+
+def insert_pipeline_run(
+    *,
+    dataset_name: str,
+    status: str = "RUNNING",
+) -> dict[str, Any]:
+    """Insert a new `application.pipeline_run` audit row and return the created record."""
+    sql = load_sql("pg_insert_pipeline_run.sql")
+    params = {
+        "dataset_name": dataset_name,
+        "status": status,
+    }
+    with get_postgres_cursor(commit=True) as cur:
+        cur.execute(sql, params)
+        row = cur.fetchone()
+    return dict(row) if row is not None else {}
+
+
+def update_pipeline_run(
+    *,
+    run_id: str,
+    status: str,
+    rows_extracted: int = 0,
+    rows_validated: int = 0,
+    rows_rejected: int = 0,
+    rows_loaded: int = 0,
+    finished: bool = False,
+    error_message: str | None = None,
+) -> dict[str, Any]:
+    """Update metrics and status for an existing `application.pipeline_run` row."""
+    sql = load_sql("pg_update_pipeline_run.sql")
+    params = {
+        "run_id": str(run_id),
+        "status": status,
+        "rows_extracted": max(0, int(rows_extracted)),
+        "rows_validated": max(0, int(rows_validated)),
+        "rows_rejected": max(0, int(rows_rejected)),
+        "rows_loaded": max(0, int(rows_loaded)),
+        "finished": bool(finished),
+        "error_message": error_message,
+    }
+    with get_postgres_cursor(commit=True) as cur:
+        cur.execute(sql, params)
+        row = cur.fetchone()
+    return dict(row) if row is not None else {}

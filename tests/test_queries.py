@@ -40,7 +40,7 @@ def test_all_postgres_queries_use_bound_parameters(
 ) -> None:
     queries = _load_queries(monkeypatch)
     pg_files = sorted(queries.QUERIES_DIR.glob("pg_*.sql"))
-    assert len(pg_files) == 3
+    assert len(pg_files) == 5
 
     for sql_file in pg_files:
         content = sql_file.read_text(encoding="utf-8")
@@ -119,6 +119,32 @@ def test_postgres_query_helpers_bind_parameters(
     assert empty_df.empty
     assert list(empty_df.columns) == ["run_id", "status"]
 
+    fake_cursor.fetchone.return_value = {
+        "run_id": "11111111-1111-1111-1111-111111111111",
+        "dataset_name": "enterprise_stock",
+        "status": "RUNNING",
+    }
+    started = queries.insert_pipeline_run(dataset_name="enterprise_stock")
+    assert started["status"] == "RUNNING"
+
+    fake_cursor.fetchone.return_value = {
+        "run_id": "11111111-1111-1111-1111-111111111111",
+        "dataset_name": "enterprise_stock",
+        "status": "SUCCESS",
+        "rows_loaded": 25,
+    }
+    updated = queries.update_pipeline_run(
+        run_id="11111111-1111-1111-1111-111111111111",
+        status="SUCCESS",
+        rows_extracted=25,
+        rows_validated=25,
+        rows_rejected=0,
+        rows_loaded=25,
+        finished=True,
+    )
+    assert updated["status"] == "SUCCESS"
+    assert updated["rows_loaded"] == 25
+
 
 def test_get_cdc_arrivals_for_ids_binds_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     from datetime import UTC, datetime, timedelta, timezone
@@ -155,6 +181,8 @@ def test_get_cdc_arrivals_for_ids_handles_empty(monkeypatch: pytest.MonkeyPatch)
 
     no_ids = queries.get_cdc_arrivals_for_ids([], datetime.now(UTC), client=fake_client)
     assert no_ids.empty and fake_client.query.call_count == 1
+
+
 def test_table_row_count_binds_database_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
     queries = _load_queries(monkeypatch)
     fake_result = MagicMock(result_rows=[(29,)], column_names=["row_count"])
