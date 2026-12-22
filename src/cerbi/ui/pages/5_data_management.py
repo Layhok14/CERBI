@@ -367,6 +367,7 @@ def render_throughput_card(snapshot: Any) -> None:
         if snapshot is not None:
             tables = admin.cdc_table_frame(snapshot)
             if not tables.empty:
+                st.markdown("**All-time events by source table**")
                 st.dataframe(tables, hide_index=True, width="stretch")
 
 

@@ -39,6 +39,7 @@ MAX_UPLOAD_BYTES: Final[int] = 5 * 1024 * 1024
 MAX_FAILURES_SHOWN: Final[int] = 200
 ERROR_PREVIEW_CHARS: Final[int] = 180
 TABLE_TIME_FORMAT: Final[str] = "%Y-%m-%d %H:%M"
+HEALTH_CAPTION_CHARS: Final[int] = 140
 
 # pipeline_run.status / StageStatus -> badge tone used by `cerbi.ui.components`.
 RUN_STATUS_TONES: Final[dict[str, str]] = {
@@ -125,6 +126,12 @@ def short_error(message: Any, limit: int = ERROR_PREVIEW_CHARS) -> str:
     if len(text) > limit:
         text = text[: limit - 3].rstrip() + "..."
     return text
+
+
+def pretty_state(value: Any) -> str:
+    """`NOT_FOUND` -> `Not found`, `RUNNING` -> `Running`; empty -> N/A."""
+    text = str(getattr(value, "value", value) or "").replace("_", " ").strip()
+    return text.capitalize() if text else MISSING_VALUE
 
 
 def source_origin(dataset: DatasetConfig) -> str:
@@ -498,14 +505,14 @@ def cdc_stage_rows(snapshot: Any) -> list[dict[str, str]]:
             "stage": "Debezium connector",
             "status": _status_value(debezium.status),
             "detail": short_error(debezium.error)
-            or f"{debezium.connector_name}: {debezium.connector_state.title()}, "
+            or f"{debezium.connector_name}: {pretty_state(debezium.connector_state)}, "
             f"{running_tasks} of {len(debezium.tasks)} tasks running",
         },
         {
             "stage": "Kafka topics",
             "status": _status_value(kafka.status),
             "detail": short_error(kafka.error)
-            or f"Group {kafka.consumer_group_id}: {kafka.group_state.title()}, "
+            or f"Group {kafka.consumer_group_id}: {pretty_state(kafka.group_state)}, "
             f"lag {kafka.total_lag:,}"
             + (
                 f", missing topics: {', '.join(kafka.missing_topics)}"
@@ -517,7 +524,7 @@ def cdc_stage_rows(snapshot: Any) -> list[dict[str, str]]:
             "stage": "CDC consumer",
             "status": _status_value(consumer.status),
             "detail": short_error(consumer.message)
-            or f"{_status_value(consumer.state).title()}, {consumer.active_members} active",
+            or f"{pretty_state(consumer.state)}, {consumer.active_members} active",
         },
         {
             "stage": "ClickHouse cdc_events",
@@ -618,14 +625,14 @@ def health_cells(
         label, tone = _stage_badge(deb.status)
         running = sum(1 for task in deb.tasks if str(task.state).upper() == "RUNNING")
         deb_caption = (
-            short_error(deb.error, 60)
+            short_error(deb.error, HEALTH_CAPTION_CHARS)
             if deb.error
             else f"{running} of {len(deb.tasks)} tasks running"
         )
         cells.append(
             HealthCell(
                 "Debezium CDC",
-                deb.connector_state.title() or MISSING_VALUE,
+                pretty_state(deb.connector_state),
                 deb_caption,
                 label,
                 tone,
@@ -634,12 +641,14 @@ def health_cells(
         kafka = snapshot.kafka
         label, tone = _stage_badge(kafka.status)
         lag = kafka_lag(snapshot)
-        consumer = _status_value(snapshot.consumer.state).title() or MISSING_VALUE
+        consumer = pretty_state(snapshot.consumer.state)
         cells.append(
             HealthCell(
                 "Kafka lag",
                 MISSING_VALUE if lag is None else f"{lag:,} msgs",
-                short_error(kafka.error, 60) if kafka.error else f"Consumer: {consumer}",
+                short_error(kafka.error, HEALTH_CAPTION_CHARS)
+                if kafka.error
+                else f"Consumer: {consumer}",
                 label,
                 tone,
             )

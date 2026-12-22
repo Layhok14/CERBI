@@ -467,3 +467,11 @@ def test_readable_rule_and_search(env: None) -> None:
     assert admin.search_sources("") == list(DATASET_REGISTRY)
     assert list(admin.search_history(_history(), "r1")["run_id"]) == ["r1"]
     assert list(admin.search_history(_history(), "insert failed")["run_id"]) == ["r3"]
+
+
+def test_pretty_state_reads_naturally() -> None:
+    from cerbi.ui import admin_data as admin
+
+    assert admin.pretty_state("NOT_FOUND") == "Not found"
+    assert admin.pretty_state("RUNNING") == "Running"
+    assert admin.pretty_state("") == "N/A"
