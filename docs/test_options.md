@@ -219,8 +219,29 @@ Check (bento layout, filters update instantly with no loading spinner and cards 
 - Sidebar shows the CERBI navigation with **Regulation Explorer** active; pages not built yet are greyed out ("Coming soon").
 - **Reset** restores all records.
 
+## 9. Admin Data Management Page (Live Postgres + ClickHouse)
+
+Requires migrations and seeds (section 3). Kafka and Debezium are optional: without them the CDC card shows those stages as **Offline** and the page still works.
+
+```bash
+uv run --offline pytest tests/test_data_management.py -q
+uv run --offline streamlit run src/cerbi/ui/pages/5_data_management.py
+```
+
+Check (layout follows the admin Stitch export, adapted to design.md §10):
+
+- Top bar shows **Admin Data Management**, a search box, the last health-check time, and an **Admin** badge. The sidebar says "Admin Operations" and its footer shows the CDC stream status and Kafka lag.
+- **Pipeline and infrastructure health** shows one flat strip: ClickHouse, Debezium CDC, Kafka lag, and Batch sources, each with a status badge. **Run all pipelines** runs every source.
+- **CDC stream throughput** charts `cdc_events` per hour for the last 24 hours (run `scripts/simulate_clients.py` first). With no events it shows one sentence instead of an empty chart.
+- **Configured data sources** lists all 5 sources with row counts, origin and source ID, coverage, last sync, last-run badge, and a **Run ETL** button each. **Saved snapshot** works offline.
+- Choose **Live DataEF API** with no internet and click **Run ETL**: the run fails, the green note says existing rows were kept, and the run history shows the error under the failed row.
+- **CSV upload and validation**: a file with a negative or non-numeric count shows `Extracted | Validated | Rejected` in red, the errors (row, column, rule, value), and no load button. A valid file shows a preview; tick the confirmation and click **Load validated rows**. The raw file is archived under `data/raw/<dataset>/`.
+- Search `fdi` in the top bar: only that source and its runs remain.
+- Running the **Cambodian Business Laws** pipeline keeps `regulation_type`, issuing bodies, and compliance highlights in `dim_regulation`.
+
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
 
-- Streamlit UI pages other than Regulation Explorer (`src/cerbi/ui/pages/`) and the multipage entry point
+- Streamlit UI pages other than Regulation Explorer and Data Management (`src/cerbi/ui/pages/`) and the multipage entry point
+- Admin sign-in: the Data Management page is a separate page but has no authentication yet

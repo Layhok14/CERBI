@@ -108,12 +108,20 @@ def transform_regulations(
     out = pd.DataFrame(index=df.index)
     for name in ("regulation_id", "title", "short_name", "category"):
         out[name] = _text(df[name])
+    # Optional Regulation Explorer metadata; a missing column loads as "" like the seed.
+    for name in ("regulation_type", "document_ref", "issuing_body", "implementing_body"):
+        out[name] = _text(_optional(df, name))
     for name in ("promulgated_date", "effective_date"):
         dates = [None if pd.isna(v) else date.fromisoformat(v) for v in df[name]]
         out[name] = pd.Series(dates, index=df.index, dtype=object)
     out["effective_year"] = df["effective_year"]
-    for name in ("summary", "source_url"):
-        out[name] = _text(df[name])
+    out["summary"] = _text(df["summary"])
+    out["compliance_highlights"] = pd.Series(
+        [_pipe_list(v) for v in _optional(df, "compliance_highlights")],
+        index=df.index,
+        dtype=object,
+    )
+    out["source_url"] = _text(df["source_url"])
     out["status_flag"] = _status(df)
     out["updated_at"] = updated_at
     return out.reset_index(drop=True)
@@ -193,6 +201,19 @@ def _map_periods(values: pd.Series, lookups: DimensionLookups) -> list[tuple[str
 
 def _text(values: pd.Series) -> pd.Series:
     return pd.Series(["" if pd.isna(v) else v for v in values], index=values.index, dtype=object)
+
+
+def _optional(df: pd.DataFrame, name: str) -> pd.Series:
+    if name in df.columns:
+        return df[name]
+    return pd.Series([None] * len(df), index=df.index, dtype=object)
+
+
+def _pipe_list(value: object) -> list[str]:
+    """Split a pipe-separated cell into trimmed items, as `cerbi.db.seed` does."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return []
+    return [item.strip() for item in str(value).split("|") if item.strip()]
 
 
 def _status(df: pd.DataFrame) -> pd.Series:

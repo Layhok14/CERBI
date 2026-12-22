@@ -9,3 +9,7 @@ font = "sans serif"
 [client]
 # Hide the developer "Deploy" toolbar for the public dashboard.
 toolbarMode = "minimal"
+
+[server]
+# Admin CSV uploads (Data Management) are capped at 5 MB; see cerbi.ui.admin_data.
+maxUploadSize = 5
