@@ -49,6 +49,7 @@ uv run --offline ruff check .
 | ETL transform & load | `uv run --offline pytest tests/test_etl_transform_load.py` | `src/cerbi/etl_pipeline/transformers/`, `src/cerbi/etl_pipeline/loaders/`, output contracts against `sql/clickhouse/*.sql` |
 | CDC monitor | `uv run --offline pytest tests/test_cdc_monitor.py` | `src/cerbi/cdc/monitor.py` Debezium status, Kafka lag, idle/dead consumer state, warehouse metrics, offline fallbacks |
 | CDC consumer | `uv run --offline pytest tests/test_cdc_consume.py` | `src/cerbi/cdc/consume.py` Debezium envelope parsing, micro-batching, manual commits, graceful shutdown |
+| Overview page (smoke) | `uv run --offline pytest tests/test_overview_page.py` | `src/cerbi/ui/pages/1_overview.py` import/render smoke with mocked queries |
 
 ETL tests read the saved DataEF responses in `data/seed/dataef/` and `data/seed/regulations.csv`.
 
