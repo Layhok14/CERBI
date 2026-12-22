@@ -134,10 +134,17 @@ regulations_schema = pa.DataFrameSchema(
         "title": _text(),
         "short_name": _text(nullable=True),
         "category": _text(),
+        # Regulation Explorer metadata (sql/clickhouse/003). Optional so older CSVs still load.
+        "regulation_type": _text(nullable=True, required=False),
+        "document_ref": _text(nullable=True, required=False),
+        "issuing_body": _text(nullable=True, required=False),
+        "implementing_body": _text(nullable=True, required=False),
         "promulgated_date": _iso_date(),
         "effective_date": _iso_date(),
         "effective_year": _measure(),
         "summary": _text(nullable=True),
+        # Pipe-separated list, e.g. "Register first|Renew yearly" (same as `cerbi.db.seed`).
+        "compliance_highlights": _text(nullable=True, required=False),
         "source_url": _text(nullable=True),
         "status_flag": _status(),
     },
@@ -177,7 +184,18 @@ def build_output_schema(
         "updated_at": pa.Column(),
     }
     if dataset_key == "regulations":
-        text = {name: pa.Column(object) for name in ("title", "short_name", "category")}
+        text = {
+            name: pa.Column(object)
+            for name in (
+                "title",
+                "short_name",
+                "category",
+                "regulation_type",
+                "document_ref",
+                "issuing_body",
+                "implementing_body",
+            )
+        }
         return pa.DataFrameSchema(
             {
                 "regulation_id": pa.Column(object),
@@ -186,6 +204,7 @@ def build_output_schema(
                 "effective_date": pa.Column(object, nullable=True),
                 "effective_year": pa.Column("Int64", pa.Check.in_range(1970, 2149), nullable=True),
                 "summary": pa.Column(object),
+                "compliance_highlights": pa.Column(object),
                 "source_url": pa.Column(object),
                 **tail,
             },

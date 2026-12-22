@@ -244,6 +244,34 @@ def get_table_row_count(table: str, *, client: Client | None = None) -> int:
     return int(df["row_count"].iloc[0])
 
 
+def get_table_freshness(table: str, *, client: Client | None = None) -> dict[str, Any]:
+    """Return `{"row_count", "last_updated"}` for a warehouse table read with `FINAL`.
+
+    `last_updated` is the newest `updated_at`, or `None` when the table is empty.
+    """
+    database, _, name = table.rpartition(".")
+    df = _query_clickhouse_df(
+        "ch_table_freshness.sql",
+        parameters={"database": database or "analytics", "table": name},
+        client=client,
+    )
+    row_count = int(df["row_count"].iloc[0]) if not df.empty else 0
+    last_updated = df["last_updated"].iloc[0] if not df.empty and row_count else None
+    if last_updated is not None and pd.isna(last_updated):
+        last_updated = None
+    return {"row_count": row_count, "last_updated": last_updated}
+
+
+def get_cdc_throughput(hours: int = 24, *, client: Client | None = None) -> pd.DataFrame:
+    """Return `bucket` (hour start, UTC) and `events` ingested into `cdc_events` per hour."""
+    return _query_clickhouse_df(
+        "ch_cdc_throughput.sql",
+        parameters={"hours": max(1, int(hours))},
+        client=client,
+        columns_if_empty=("bucket", "events"),
+    )
+
+
 def get_cdc_events_feed(
     limit: int = 100,
     table_name: str | None = None,

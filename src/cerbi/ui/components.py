@@ -526,6 +526,21 @@ PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
     ),
 )
 
+# Admin shell: operations first, public pages listed below so admins can return to them.
+ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
+    (
+        "Operations",
+        (
+            ("Data Management", "database", None),
+            ("Pipeline Monitoring", "monitoring", None),
+        ),
+    ),
+    ("Public portal", (("Public Explorer", "arrow_back", None),)),
+)
+
+PUBLIC_FOOTER: Final[str] = "Public Portal<br>Official regulatory data"
+ADMIN_FOOTER: Final[str] = "Admin workspace<br>Batch ETL and CDC monitoring"
+
 PUBLIC_NAV: Final[tuple[NavItem, ...]] = tuple(
     item for _, items in PUBLIC_NAV_GROUPS for item in items
 )
@@ -674,10 +689,13 @@ def render_sidebar_shell(
     nav: tuple[NavItem, ...] | None = None,
     *,
     groups: tuple[NavGroup, ...] = PUBLIC_NAV_GROUPS,
+    footer: str = PUBLIC_FOOTER,
+    brand_sub: str = "Cambodia Explorer",
 ) -> None:
     """Render the CERBI white sidebar with brand, grouped navigation, and footer.
 
     Pages without a URL yet are shown muted with a quiet `Soon` label instead of dead links.
+    `footer` is trusted, page-defined HTML (use `PUBLIC_FOOTER` or `ADMIN_FOOTER`).
     """
     sections = [("Navigation", nav)] if nav is not None else list(groups)
     groups_html = "".join(
@@ -692,9 +710,9 @@ def render_sidebar_shell(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
         '<div><div class="cerbi-brand-name">CERBI</div>'
-        '<div class="cerbi-brand-sub">Cambodia Explorer</div></div></div>'
+        f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>'
         f"{groups_html}"
-        '<div class="cerbi-sidebar-footer">Public Portal<br>Official regulatory data</div>',
+        f'<div class="cerbi-sidebar-footer">{footer}</div>',
         unsafe_allow_html=True,
     )
 

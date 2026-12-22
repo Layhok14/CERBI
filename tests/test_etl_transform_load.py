@@ -68,7 +68,12 @@ def test_output_passes_contract_and_matches_ddl(key: str, lookups: DimensionLook
     table = re.escape(DATASET_REGISTRY[key].target_table)
     body = re.search(rf"CREATE TABLE IF NOT EXISTS {table} \((.*?)\n\)", ddl, re.S)
     assert body is not None
-    assert list(out.columns) == re.findall(r"^\s+(\w+)", body[1], re.M)
+    columns = re.findall(r"^\s+(\w+)", body[1], re.M)
+    # Later migrations add columns with `ADD COLUMN IF NOT EXISTS <name> ... AFTER <column>`.
+    for alter in re.findall(rf"ALTER TABLE {table}\s+(.*?);", ddl, re.S):
+        for name, after in re.findall(r"ADD COLUMN IF NOT EXISTS (\w+)[^,;]*?AFTER (\w+)", alter):
+            columns.insert(columns.index(after) + 1, name)
+    assert list(out.columns) == columns
 
 
 def test_all_provinces_in_saved_data_map_to_unique_codes(lookups: DimensionLookups) -> None:
@@ -176,7 +181,12 @@ def test_loader_sends_one_batch_of_plain_python_values(lookups: DimensionLookups
 def test_loader_keeps_regulation_dates(lookups: DimensionLookups) -> None:
     client = MagicMock()
     load(DATASET_REGISTRY["regulations"], _transform("regulations", lookups), client)
-    assert client.insert.call_args.args[1][0][4] == date(2005, 6, 19)
+    names = client.insert.call_args.kwargs["column_names"]
+    row = dict(zip(names, client.insert.call_args.args[1][0], strict=True))
+    assert row["promulgated_date"] == date(2005, 6, 19)
+    assert row["regulation_type"] == "Law"
+    highlights = row["compliance_highlights"]
+    assert highlights and all(isinstance(item, str) for item in highlights)
 
 
 def test_loader_wraps_errors_and_refuses_empty_batch() -> None:
