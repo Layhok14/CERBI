@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final, Literal
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -46,6 +49,11 @@ CHART_PALETTE: Final[tuple[str, ...]] = (
 )
 CHART_OTHER: Final[str] = "#94A3B8"
 SEQUENTIAL_SCALE: Final[tuple[str, ...]] = ("#E0F2FE", "#7DD3FC", "#0284C7", "#0369A1", "#1B365D")
+DIVERGING_SCALE: Final[tuple[str, ...]] = ("#B91C1C", "#FCA5A5", "#F8FAFC", "#86EFAC", "#15803D")
+
+CHART_HEIGHT_PRIMARY: Final[int] = 380
+CHART_HEIGHT_SECONDARY: Final[int] = 320
+CHART_HEIGHT_SPARKLINE: Final[int] = 120
 
 FONT_STACK: Final[str] = (
     '"Inter", "Noto Sans Khmer", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -93,6 +101,44 @@ _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|>~<$])")
 def escape_markdown(text: Any) -> str:
     """Escape Markdown control characters so stored text renders literally."""
     return _MD_SPECIAL.sub(r"\\\1", "" if text is None else str(text))
+
+
+def _is_missing_value(value: Any) -> bool:
+    if value is None:
+        return True
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def format_number(
+    value: Any,
+    *,
+    decimals: int = 0,
+    prefix: str = "",
+    suffix: str = "",
+) -> str:
+    """Format numeric KPI/table values with thousands separators; `None`/NaN become `N/A`."""
+    if _is_missing_value(value):
+        return MISSING_VALUE
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int | float):
+        formatted = f"{value:,.{decimals}f}" if decimals > 0 else f"{int(round(value)):,}"
+        return f"{prefix}{formatted}{suffix}"
+    return f"{prefix}{value}{suffix}"
+
+
+def configure_page(
+    page_title: str,
+    *,
+    layout: Literal["centered", "wide"] = "wide",
+) -> None:
+    """Configure page title and layout once per run (safe in standalone or `main.py` mode)."""
+    if st.session_state.get("_cerbi_multipage"):
+        return
+    st.set_page_config(page_title=page_title, layout=layout)
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +234,11 @@ def provenance_text(source: str, table: str, period: str, updated_at: str) -> st
     return f"Source: {source} | Table: {table} | Period: {period} | Updated: {updated_at}"
 
 
+def format_provenance_multiline(source: str, table: str, period: str, updated_at: str) -> str:
+    """Return a two-line provenance string so Plotly footers do not clip horizontally."""
+    return f"Source: {source} | Table: {table}\nPeriod: {period} | Updated: {updated_at}"
+
+
 def render_provenance_footer(source: str, table: str, period: str, updated_at: str) -> None:
     """Render the provenance footnote beneath a table or KPI group."""
     st.markdown(
@@ -195,6 +246,22 @@ def render_provenance_footer(source: str, table: str, period: str, updated_at: s
         f"{html.escape(provenance_text(source, table, period, updated_at))}</div>",
         unsafe_allow_html=True,
     )
+
+
+def render_db_error_banner(
+    service: str = "database",
+    *,
+    context: str | None = None,
+    action: str | None = None,
+) -> None:
+    """Render a concise, safe database connection error banner (no raw tracebacks or SQL)."""
+    lead = context.strip() if context else f"Unable to connect to {service} right now."
+    guidance = (
+        action.strip()
+        if action
+        else f"Check that {service} is running and reachable, then reload the page."
+    )
+    st.error(f"{lead} {guidance}")
 
 
 def render_empty_state(
@@ -287,6 +354,339 @@ def apply_cerbi_chart_theme(
             font={"size": 11, "color": COLORS["text_muted"]},
         )
     return fig
+
+
+def add_regulatory_milestones(
+    fig: go.Figure,
+    regulations_df: pd.DataFrame,
+    *,
+    date_col: str = "effective_date",
+    label_col: str = "short_name",
+    year_axis: bool = False,
+) -> go.Figure:
+    """Overlay neutral vertical dotted lines for historical regulatory context (non-causal)."""
+    if regulations_df.empty:
+        return fig
+    for _, row in regulations_df.iterrows():
+        raw_x = row.get("effective_year" if year_axis else date_col)
+        if _is_missing_value(raw_x):
+            continue
+        if year_axis:
+            try:
+                x_value: Any = int(raw_x)
+            except (TypeError, ValueError):
+                continue
+        else:
+            parsed = pd.to_datetime(raw_x, errors="coerce")
+            if pd.isna(parsed):
+                continue
+            x_value = parsed.isoformat()
+
+        raw_label = row.get(label_col) or row.get("title") or row.get("regulation_id") or ""
+        label = str(raw_label).strip()
+        fig.add_vline(
+            x=x_value,
+            line_width=1.5,
+            line_dash="dot",
+            line_color=COLORS["milestone"],
+        )
+        if label:
+            fig.add_annotation(
+                x=x_value,
+                y=1,
+                yref="paper",
+                text=html.escape(label),
+                showarrow=False,
+                xanchor="left",
+                yanchor="bottom",
+                xshift=4,
+                font={"size": 11, "color": COLORS["text_secondary"], "family": FONT_STACK},
+            )
+    return fig
+
+
+def render_plotly_chart(
+    fig: go.Figure,
+    *,
+    key: str | None = None,
+    hide_modebar: bool = False,
+) -> None:
+    """Render a Plotly figure with CERBI export and modebar settings."""
+    config = {**PLOTLY_CONFIG, "displayModeBar": False} if hide_modebar else PLOTLY_CONFIG
+    st.plotly_chart(fig, width="stretch", config=config, key=key)
+
+
+# ---------------------------------------------------------------------------
+# Conformed dimension option builders & capability-driven filter widgets
+# ---------------------------------------------------------------------------
+
+_FILTER_DISABLED_REASONS: Final[dict[str, str]] = {
+    "province": "Provincial breakdown is unavailable for this dataset.",
+    "sector": "Sector breakdown is unavailable for this dataset.",
+    "year": "Period filtering is unavailable for this dataset.",
+}
+
+
+def dataset_supports_filter(dataset_key: str | None, dimension: str) -> bool:
+    """Return True if `dataset_key` supports `dimension` (`province`, `sector`, or `year`)."""
+    if not dataset_key:
+        return True
+    from cerbi.config import DATASET_REGISTRY
+
+    config = DATASET_REGISTRY.get(dataset_key)
+    if config is None:
+        return True
+    return dimension in config.supported_filters
+
+
+def build_province_options(
+    geography_df: pd.DataFrame,
+    *,
+    include_national: bool = False,
+) -> list[tuple[str, str]]:
+    """Build sorted `(province_code, bilingual_label)` pairs from `dim_geography`."""
+    if geography_df.empty or "province_code" not in geography_df.columns:
+        return []
+    seen: set[str] = set()
+    options: list[tuple[str, str]] = []
+    for _, row in geography_df.iterrows():
+        if not include_national and "is_national" in geography_df.columns:
+            raw_nat = row.get("is_national")
+            if not _is_missing_value(raw_nat) and int(raw_nat) == 1:
+                continue
+        code = str(row.get("province_code") or "").strip()
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        en = str(row.get("province_name_en") or "").strip() or code
+        kh = str(row.get("province_name_kh") or "").strip()
+        label = f"{en} ({kh})" if kh else en
+        options.append((code, label))
+    return sorted(options, key=lambda item: item[1].lower())
+
+
+def build_sector_options(
+    sector_df: pd.DataFrame,
+    *,
+    taxonomy: str | None = "ISIC",
+) -> list[tuple[str, str]]:
+    """Build sorted `(sector_code, label)` pairs from `dim_sector`."""
+    if sector_df.empty or "sector_code" not in sector_df.columns:
+        return []
+    df = sector_df
+    if taxonomy and "source_taxonomy" in df.columns:
+        df = df[df["source_taxonomy"].fillna("").astype(str).str.upper() == taxonomy.upper()]
+    seen: set[str] = set()
+    options: list[tuple[str, str]] = []
+    for _, row in df.iterrows():
+        code = str(row.get("sector_code") or "").strip()
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        name = str(row.get("sector_name_en") or "").strip()
+        label = f"{code}: {name}" if name and name != code else code
+        options.append((code, label))
+    return sorted(options, key=lambda item: item[0])
+
+
+def build_period_options(
+    period_df: pd.DataFrame,
+    *,
+    period_types: Iterable[str] | None = None,
+    descending: bool = True,
+) -> list[str]:
+    """Build sorted distinct `period_key` strings from `dim_period`."""
+    if period_df.empty or "period_key" not in period_df.columns:
+        return []
+    df = period_df
+    if period_types and "period_type" in df.columns:
+        allowed = {t.strip().upper() for t in period_types if t.strip()}
+        df = df[df["period_type"].fillna("").astype(str).str.upper().isin(allowed)]
+    periods = sorted(
+        {str(v).strip() for v in df["period_key"].dropna() if str(v).strip()},
+        reverse=descending,
+    )
+    return periods
+
+
+def render_province_filter(
+    geography_df: pd.DataFrame,
+    *,
+    key: str = "filter_province",
+    label: str = "Province",
+    include_all: bool = True,
+    all_label: str = "All provinces",
+    include_national: bool = False,
+    dataset_key: str | None = None,
+    disabled: bool = False,
+    disabled_reason: str | None = None,
+    help_text: str | None = None,
+) -> str | None:
+    """Render a capability-aware province selector bound to `dim_geography`."""
+    supported = dataset_supports_filter(dataset_key, "province")
+    is_disabled = disabled or not supported
+    options = build_province_options(geography_df, include_national=include_national)
+    labels = dict(options)
+    codes: list[str | None] = ([None] if include_all else []) + [code for code, _ in options]
+    effective_help = (
+        disabled_reason or _FILTER_DISABLED_REASONS["province"]
+        if is_disabled
+        else help_text or "Filter by Cambodian province or capital."
+    )
+    if not codes:
+        st.selectbox(label, options=[], key=key, disabled=True, help=effective_help)
+        return None
+    selected = st.selectbox(
+        label,
+        options=codes,
+        format_func=lambda code: all_label if code is None else labels.get(code, str(code)),
+        index=0 if include_all else None,
+        placeholder="Select a province...",
+        key=key,
+        disabled=is_disabled,
+        help=effective_help,
+    )
+    return None if is_disabled else selected
+
+
+def render_sector_filter(
+    sector_df: pd.DataFrame,
+    *,
+    key: str = "filter_sector",
+    label: str = "Sector",
+    taxonomy: str | None = "ISIC",
+    include_all: bool = True,
+    all_label: str = "All sectors",
+    dataset_key: str | None = None,
+    disabled: bool = False,
+    disabled_reason: str | None = None,
+    help_text: str | None = None,
+) -> str | None:
+    """Render a capability-aware sector selector bound to `dim_sector`."""
+    supported = dataset_supports_filter(dataset_key, "sector")
+    is_disabled = disabled or not supported
+    options = build_sector_options(sector_df, taxonomy=taxonomy)
+    labels = dict(options)
+    codes: list[str | None] = ([None] if include_all else []) + [code for code, _ in options]
+    effective_help = (
+        disabled_reason or _FILTER_DISABLED_REASONS["sector"]
+        if is_disabled
+        else help_text or "Filter by economic sector classification (ISIC, NSSF, or FDI)."
+    )
+    if not codes:
+        st.selectbox(label, options=[], key=key, disabled=True, help=effective_help)
+        return None
+    selected = st.selectbox(
+        label,
+        options=codes,
+        format_func=lambda code: all_label if code is None else labels.get(code, str(code)),
+        index=0 if include_all else None,
+        placeholder="Select a sector...",
+        key=key,
+        disabled=is_disabled,
+        help=effective_help,
+    )
+    return None if is_disabled else selected
+
+
+def render_period_filter(
+    period_df: pd.DataFrame,
+    *,
+    key: str = "filter_period",
+    label: str = "Reporting period",
+    period_types: Iterable[str] | None = None,
+    include_all: bool = True,
+    all_label: str = "All periods",
+    dataset_key: str | None = None,
+    disabled: bool = False,
+    disabled_reason: str | None = None,
+    help_text: str | None = None,
+) -> str | None:
+    """Render a capability-aware reporting period selector bound to `dim_period`."""
+    supported = dataset_supports_filter(dataset_key, "year")
+    is_disabled = disabled or not supported
+    periods = build_period_options(period_df, period_types=period_types)
+    choices: list[str | None] = ([None] if include_all else []) + periods
+    effective_help = (
+        disabled_reason or _FILTER_DISABLED_REASONS["year"]
+        if is_disabled
+        else help_text or "Filter by annual or quarterly reporting period."
+    )
+    if not choices:
+        st.selectbox(label, options=[], key=key, disabled=True, help=effective_help)
+        return None
+    selected = st.selectbox(
+        label,
+        options=choices,
+        format_func=lambda period: all_label if period is None else str(period),
+        index=0 if include_all else None,
+        placeholder="Select a period...",
+        key=key,
+        disabled=is_disabled,
+        help=effective_help,
+    )
+    return None if is_disabled else selected
+
+
+def render_dimension_filter_bar(
+    geography_df: pd.DataFrame,
+    sector_df: pd.DataFrame,
+    period_df: pd.DataFrame,
+    *,
+    dataset_key: str | None = None,
+    key_prefix: str = "filter",
+    taxonomy: str | None = "ISIC",
+    include_all: bool = True,
+    show_reset: bool = True,
+) -> dict[str, str | None]:
+    """Render standardized province, sector, and period filters in one horizontal bar."""
+    prov_key = f"{key_prefix}_province"
+    sec_key = f"{key_prefix}_sector"
+    per_key = f"{key_prefix}_period"
+
+    def _reset() -> None:
+        for widget_key in (prov_key, sec_key, per_key):
+            st.session_state.pop(widget_key, None)
+
+    col_ratios = [4, 4, 3, 2] if show_reset else [4, 4, 3]
+    cols = st.columns(col_ratios, vertical_alignment="bottom")
+    with cols[0]:
+        province_code = render_province_filter(
+            geography_df,
+            key=prov_key,
+            include_all=include_all,
+            dataset_key=dataset_key,
+        )
+    with cols[1]:
+        sector_code = render_sector_filter(
+            sector_df,
+            key=sec_key,
+            taxonomy=taxonomy,
+            include_all=include_all,
+            dataset_key=dataset_key,
+        )
+    with cols[2]:
+        period_key = render_period_filter(
+            period_df,
+            key=per_key,
+            include_all=include_all,
+            dataset_key=dataset_key,
+        )
+    if show_reset:
+        has_active = any(v is not None for v in (province_code, sector_code, period_key))
+        with cols[3]:
+            st.button(
+                "Reset Filters",
+                key=f"{key_prefix}_reset",
+                on_click=_reset,
+                disabled=not has_active,
+                width="stretch",
+            )
+    return {
+        "province_code": province_code,
+        "sector_code": sector_code,
+        "period_key": period_key,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -510,21 +910,68 @@ def render_kpi_strip(items: list[tuple[str, Any, str]]) -> None:
 NavItem = tuple[str, str, str | None]
 NavGroup = tuple[str, tuple[NavItem, ...]]
 
-PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
-    (
+PAGES_DIR: Final[Path] = Path(__file__).resolve().parent / "pages"
+
+
+@dataclass(frozen=True)
+class PageSpec:
+    """Registry entry for a CERBI multipage screen."""
+
+    group: str
+    label: str
+    icon: str
+    filename: str
+    url_path: str
+
+
+PAGE_SPECS: Final[tuple[PageSpec, ...]] = (
+    PageSpec("Explorer", "Overview", "pie_chart", "1_overview.py", "overview"),
+    PageSpec(
         "Explorer",
-        (
-            ("Overview", "pie_chart", None),
-            ("Business Explorer", "leaderboard", None),
-            ("Regulation Explorer", "gavel", None),
-            ("Submit Activity", "post_add", None),
-        ),
+        "Business Explorer",
+        "leaderboard",
+        "2_business_explorer.py",
+        "business-explorer",
     ),
-    (
+    PageSpec(
+        "Explorer",
+        "Regulation Explorer",
+        "gavel",
+        "3_regulation_explorer.py",
+        "regulation-explorer",
+    ),
+    PageSpec("Explorer", "Submit Activity", "post_add", "4_submit_activity.py", "submit-activity"),
+    PageSpec(
         "Operations",
-        (("Admin Portal", "admin_panel_settings", None),),
+        "Admin Portal",
+        "admin_panel_settings",
+        "5_data_management.py",
+        "admin",
     ),
 )
+
+
+def discover_pages(pages_dir: Path = PAGES_DIR) -> list[tuple[PageSpec, Path]]:
+    """Return `(PageSpec, file_path)` pairs for every page implemented under `pages_dir`."""
+    found: list[tuple[PageSpec, Path]] = []
+    for spec in PAGE_SPECS:
+        candidate = pages_dir / spec.filename
+        if candidate.is_file():
+            found.append((spec, candidate))
+    return found
+
+
+def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
+    """Build grouped sidebar navigation with live URLs for implemented pages and None otherwise."""
+    grouped: dict[str, list[NavItem]] = {}
+    for spec in PAGE_SPECS:
+        exists = (pages_dir / spec.filename).is_file()
+        url = f"/{spec.url_path}" if exists else None
+        grouped.setdefault(spec.group, []).append((spec.label, spec.icon, url))
+    return tuple((heading, tuple(items)) for heading, items in grouped.items())
+
+
+PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = build_nav_groups()
 
 PUBLIC_NAV: Final[tuple[NavItem, ...]] = tuple(
     item for _, items in PUBLIC_NAV_GROUPS for item in items
@@ -673,13 +1120,15 @@ def render_sidebar_shell(
     active: str,
     nav: tuple[NavItem, ...] | None = None,
     *,
-    groups: tuple[NavGroup, ...] = PUBLIC_NAV_GROUPS,
+    groups: tuple[NavGroup, ...] | None = None,
+    footer_lines: tuple[str, ...] = ("Public Portal", "Official & live CDC data"),
 ) -> None:
     """Render the CERBI white sidebar with brand, grouped navigation, and footer.
 
-    Pages without a URL yet are shown muted with a quiet `Soon` label instead of dead links.
+    Pages without a file yet are shown muted with a quiet `Soon` label instead of dead links.
     """
-    sections = [("Navigation", nav)] if nav is not None else list(groups)
+    resolved_groups = build_nav_groups() if groups is None else groups
+    sections = [("Navigation", nav)] if nav is not None else list(resolved_groups)
     groups_html = "".join(
         f'<div class="cerbi-nav-group">'
         f'<div class="cerbi-nav-group-label">{html.escape(heading)}</div>'
@@ -688,21 +1137,28 @@ def render_sidebar_shell(
         + "</nav></div>"
         for heading, items in sections
     )
+    footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
     st.sidebar.markdown(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
         '<div><div class="cerbi-brand-name">CERBI</div>'
         '<div class="cerbi-brand-sub">Cambodia Explorer</div></div></div>'
         f"{groups_html}"
-        '<div class="cerbi-sidebar-footer">Public Portal<br>Official regulatory data</div>',
+        f'<div class="cerbi-sidebar-footer">{footer_html}</div>',
         unsafe_allow_html=True,
     )
 
 
-def render_topbar_title(title: str, subtitle: str = "", badge: str | None = None) -> None:
+def render_topbar_title(
+    title: str,
+    subtitle: str = "",
+    badge: str | None = None,
+    *,
+    tone: Tone = "info",
+) -> None:
     """Clean page title block rendered directly on the canvas (no clipping border box)."""
     sub = f'<div class="cerbi-page-sub">{html.escape(subtitle)}</div>' if subtitle else ""
-    badge_html = status_badge_html(badge, "info", show_icon=False) if badge else ""
+    badge_html = status_badge_html(badge, tone, show_icon=False) if badge else ""
     st.markdown(
         f'<div class="cerbi-page-header">'
         f'<div><h1 class="cerbi-page-title">{html.escape(title)}</h1>{sub}</div>'

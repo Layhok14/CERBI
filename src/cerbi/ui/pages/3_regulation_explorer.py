@@ -190,9 +190,11 @@ def timeline_height(rows: int) -> int:
 
 def timeline_provenance(updated_at: str) -> str:
     """Two-line provenance string so Plotly never clips it horizontally."""
-    return (
-        f"Source: ODC (curated) | Table: {TABLE_NAME}\n"
-        f"Period: promulgation dates | Updated: {updated_at}"
+    return ui.format_provenance_multiline(
+        "ODC (curated)",
+        TABLE_NAME,
+        "promulgation dates",
+        updated_at,
     )
 
 
@@ -394,11 +396,10 @@ def render_overview_row(result: pd.DataFrame) -> None:
     counts = topic_counts(result)
     with topic_col, ui.bento_card("topics", height="stretch"):
         if len(counts) >= 2:
-            st.plotly_chart(
+            ui.render_plotly_chart(
                 build_topic_figure(result),
-                width="stretch",
-                config={**ui.PLOTLY_CONFIG, "displayModeBar": False},
                 key="reg_topics",
+                hide_modebar=True,
             )
         else:
             ui.render_card_header("Regulations by topic", "Category tags in the current selection")
@@ -500,7 +501,7 @@ def render_detail_card(row: pd.Series) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Regulation Explorer | CERBI", layout="wide")
+    ui.configure_page("Regulation Explorer | CERBI", layout="wide")
     ui.inject_bento_styles()
     ui.render_sidebar_shell(active="Regulation Explorer")
 
@@ -508,9 +509,13 @@ def main() -> None:
         df = load_regulations()
     except Exception:
         render_header()
-        st.error(
-            "Regulation data is unavailable right now. Check that ClickHouse is running "
-            "and `dim_regulation` has been seeded, then reload the page."
+        ui.render_db_error_banner(
+            "ClickHouse",
+            context="Regulation data is unavailable right now.",
+            action=(
+                "Check that ClickHouse is running and `dim_regulation` has been seeded, "
+                "then reload the page."
+            ),
         )
         return
     if df.empty:
@@ -537,7 +542,7 @@ def main() -> None:
         render_detail_card(rows[0])
         with ui.bento_card("timeline"):
             fig, undated = build_timeline_figure(result, updated_at)
-            st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, key="reg_timeline")
+            ui.render_plotly_chart(fig, key="reg_timeline")
             if undated:
                 st.caption(f"{undated} matching regulation(s) have no recorded dates.")
             st.caption(CONTEXT_NOTE)
@@ -545,7 +550,7 @@ def main() -> None:
         render_overview_row(result)
         with ui.bento_card("timeline"):
             fig, undated = build_timeline_figure(result, updated_at)
-            st.plotly_chart(fig, width="stretch", config=ui.PLOTLY_CONFIG, key="reg_timeline")
+            ui.render_plotly_chart(fig, key="reg_timeline")
             if undated:
                 st.caption(f"{undated} matching regulation(s) have no recorded dates.")
             st.caption(CONTEXT_NOTE)

@@ -41,8 +41,11 @@ uv run --offline ruff check .
 | Config & registry | `uv run --offline pytest tests/test_config.py` | `src/cerbi/config.py` env validation, `postgres_dsn`, `DATASET_REGISTRY` |
 | DB clients, migrations & seeds | `uv run --offline pytest tests/test_db_and_seeds.py tests/test_migrate.py` | `postgres.py`, `clickhouse.py`, `migrate.py`, `seed.py`, `data/seed/*.csv` |
 | SQL & query layer | `uv run --offline pytest tests/test_queries.py` | `sql/queries/ch_*.sql` (`FINAL`), `sql/queries/pg_*.sql` (`%(param)s`), `src/cerbi/db/queries.py` |
+| Shared UI components | `uv run --offline pytest tests/test_ui_components.py` | `src/cerbi/ui/components.py` KPI/number helpers, capability-driven dimension filters, chart milestones, DB error banners, nav discovery |
 | Regulation Explorer | `uv run --offline pytest tests/test_regulation_explorer.py` | `src/cerbi/ui/pages/3_regulation_explorer.py` (headless `AppTest`) |
 | Regulation filters | `uv run --offline pytest tests/test_regulation_filters.py` | `src/cerbi/ui/regulation_filters.py` cascading tag filters; every offered option keeps at least one result |
+| Submit Activity page | `uv run --offline pytest tests/test_submit_activity.py` | `src/cerbi/ui/submission.py` Pydantic validation and `src/cerbi/ui/pages/4_submit_activity.py` (headless `AppTest`) |
+| Multipage navigation | `uv run --offline pytest tests/test_main_navigation.py` | `main.py` page discovery, `st.navigation` integration, layer boundary checks |
 | Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
 | ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
@@ -207,11 +210,26 @@ Check (bento layout, filters update instantly with no loading spinner and cards 
 - Click **Investment · 1** under Category: 1 card remains, and **Effective period** only offers `2020–2024 · 1`.
 - Every tag shows a count and only tags that still have matches are offered, so no combination can return zero results.
 - Top-bar search: typing `commerce` lists the two matching laws **even when other tags are selected**; picking one shows that card and clears conflicting tags.
-- Sidebar shows the CERBI navigation with **Regulation Explorer** active; pages not built yet are greyed out ("Coming soon").
+- Sidebar shows the CERBI navigation with **Regulation Explorer** active, **Submit Activity** linked, and pages not built yet greyed out ("Coming soon").
 - **Reset** restores all records.
+
+## 9. Client Activity Submission & Multipage App (Live Services)
+
+Requires seeded ClickHouse dimensions (section 3), PostgreSQL running, and for live CDC verification, Debezium + Kafka + `cerbi.cdc.consume` (section 6).
+
+```bash
+uv run --offline streamlit run main.py
+```
+
+Check:
+
+- Sidebar navigation switches cleanly between **Regulation Explorer** (`/regulation-explorer`) and **Submit Activity** (`/submit-activity`); unbuilt pages stay muted with `Soon`.
+- On **Submit Activity**, submitting without selecting a province shows a validation error without writing to PostgreSQL.
+- Submitting a valid report inserts into PostgreSQL `application.client_submission` (`source_channel = 'web_ui'`), displays the returned `submission_id`, and updates the **Live CDC Propagation** card to **Delivered to ClickHouse** with latency once `cerbi.cdc.consume` flushes the event to `analytics.cdc_events`.
+- The **Recent Live Client Submissions** table lists the new event after clicking **Refresh feed**.
 
 ## Not Yet Implemented
 
 Update this file with test commands once these stubs are implemented:
 
-- Streamlit UI pages other than Regulation Explorer (`src/cerbi/ui/pages/`) and the multipage entry point
+- Remaining Streamlit UI pages (`1_overview.py`, `2_business_explorer.py`, and Admin Data Management under `src/cerbi/ui/pages/`)
