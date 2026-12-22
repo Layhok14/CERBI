@@ -51,6 +51,34 @@ def test_verify_password_rejects_malformed_hashes() -> None:
     assert auth.verify_password("anything", "scrypt$not-hex$not-hex") is False
 
 
+def test_validate_password_strength_enforces_policy() -> None:
+    assert auth.validate_password_strength("short")
+    assert auth.validate_password_strength("alllowercase1!")
+    assert auth.validate_password_strength("ALLUPPERCASE1!")
+    assert auth.validate_password_strength("NoDigitsHere!!")
+    assert auth.validate_password_strength("NoSpecial12345")
+    assert auth.validate_password_strength("Has Space123!")
+    assert auth.validate_password_strength("StrongPass#2026") == []
+
+
+def test_generate_strong_password_and_write_admin_env(tmp_path: Path) -> None:
+    generated = auth.generate_strong_password()
+    assert auth.validate_password_strength(generated) == []
+    assert all(passed for _, passed in auth.password_policy_checks(generated))
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("POSTGRES_HOST=localhost\nADMIN_USERNAME=old_admin\n", encoding="utf-8")
+    pw_hash = auth.hash_password(generated)
+    auth.write_admin_env("new_admin", generated, pw_hash, env_path=env_file)
+
+    content = env_file.read_text(encoding="utf-8")
+    assert "POSTGRES_HOST=localhost" in content
+    assert "ADMIN_USERNAME=new_admin" in content
+    assert "ADMIN_USERNAME=old_admin" not in content
+    assert f"ADMIN_PASSWORD={generated}" in content
+    assert f"ADMIN_PASSWORD_HASH={pw_hash}" in content
+
+
 def test_verify_admin_credentials_with_hash_and_plain_fallback() -> None:
     hashed = auth.hash_password("demo-admin-pass")
     cfg_hash = SimpleNamespace(

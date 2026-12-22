@@ -101,10 +101,7 @@ def extract_cdc_kpis(summary_df: pd.DataFrame) -> tuple[int, int, str]:
 
 
 def render_header() -> None:
-    ui.render_topbar_title(
-        "Submit Business Activity",
-        "Report provincial business activity, registration updates, or regulatory feedback",
-    )
+    ui.render_topbar_title("Submit Business Activity")
 
 
 def render_kpi_overview(summary_df: pd.DataFrame | None) -> str:
@@ -154,7 +151,6 @@ def render_submission_form(
             "Activity Report Form",
             "Required fields marked with *",
         )
-        st.info(DATA_MINIMIZATION_NOTICE)
 
         with st.form("client_submission_form", clear_on_submit=False):
             province_code = st.selectbox(
@@ -221,7 +217,7 @@ def render_submission_form(
             )
 
             submitted = st.form_submit_button(
-                "Submit Report",
+                "Submit report",
                 type="primary",
                 width="stretch",
             )
@@ -339,11 +335,39 @@ def render_recent_cdc_feed(
     feed_df: pd.DataFrame | None,
     province_labels: dict[str, str],
 ) -> None:
+    table_df = (
+        build_cdc_feed_table(feed_df, province_labels=province_labels)
+        if feed_df is not None and not feed_df.empty
+        else pd.DataFrame()
+    )
     with ui.bento_card("cdc-feed"):
-        ui.render_card_header(
-            "Recent Submissions",
-            f"Latest {CDC_FEED_LIMIT} submitted activity reports",
-        )
+        head_col, refresh_col, dl_col = st.columns([7, 2.5, 2.5], vertical_alignment="center")
+        with head_col:
+            ui.render_card_header(
+                "Recent Submissions",
+                f"Latest {CDC_FEED_LIMIT} submitted activity reports",
+            )
+        with refresh_col:
+            if st.button(
+                "Refresh",
+                key="sub_refresh_feed",
+                type="secondary",
+                width="stretch",
+                help="Reload recent activity submissions.",
+            ):
+                ui.notify_action(
+                    f"Recent submissions refreshed at {datetime.now(UTC).strftime('%H:%M:%S UTC')}."
+                )
+        with dl_col:
+            st.download_button(
+                "Download CSV",
+                data=table_df.to_csv(index=False).encode("utf-8"),
+                file_name="cerbi_recent_submissions.csv",
+                mime="text/csv",
+                width="stretch",
+                disabled=table_df.empty,
+                key="sub_download_feed",
+            )
         if feed_df is None:
             ui.render_db_error_banner(
                 "data service",
@@ -355,7 +379,6 @@ def render_recent_cdc_feed(
                 "No business activity reports have been submitted yet."
             )
         else:
-            table_df = build_cdc_feed_table(feed_df, province_labels=province_labels)
             st.dataframe(
                 table_df,
                 width="stretch",
@@ -373,12 +396,6 @@ def render_recent_cdc_feed(
                     "Event ID": st.column_config.TextColumn(width="medium"),
                 },
             )
-        st.button(
-            "Refresh",
-            key="sub_refresh_feed",
-            type="secondary",
-            help="Reload recent activity submissions.",
-        )
 
 
 # ---------------------------------------------------------------------------

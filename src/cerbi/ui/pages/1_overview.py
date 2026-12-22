@@ -54,11 +54,6 @@ def _render_kpis(
                 "",
             ),
             (
-                "Approved FDI projects",
-                ui.fmt_int(kpis.get("approved_fdi_projects")),
-                "",
-            ),
-            (
                 "Total approved FDI value",
                 ui.fmt_usd_millions(kpis.get("total_fdi_usd_millions")),
                 "",
@@ -98,7 +93,11 @@ def _render_registration_trend(df: pd.DataFrame | None, err: str | None) -> None
         color_discrete_sequence=[ui.CHART_PALETTE[0]],
         labels={"year": "Reporting year", "new_registrations": "New registrations (count)"},
     )
-    fig.update_traces(line_width=2.5, marker_size=7)
+    fig.update_traces(
+        line_width=2.5,
+        marker_size=7,
+        hovertemplate="Year %{x}: %{y:,.0f} registrations<extra></extra>",
+    )
     fig.update_xaxes(dtick=1)
     fig.update_yaxes(rangemode="tozero")
     ui.apply_cerbi_chart_theme(
@@ -106,7 +105,7 @@ def _render_registration_trend(df: pd.DataFrame | None, err: str | None) -> None
         title=f"New business registrations by year ({period_label})",
         x_title="Reporting year",
         y_title="New registrations (count)",
-        height=ui.CHART_HEIGHT_PRIMARY,
+        height=420,
     )
     ui.render_plotly_chart(fig, key="overview_registrations_line")
 
@@ -156,6 +155,7 @@ def _render_province_comparison(df: pd.DataFrame | None, err: str | None) -> Non
         texttemplate="%{x:,.0f}",
         textposition="outside",
         cliponaxis=False,
+        hovertemplate="%{y}: %{x:,.0f} enterprises<extra></extra>",
     )
     fig.update_xaxes(
         rangemode="tozero",
@@ -166,7 +166,7 @@ def _render_province_comparison(df: pd.DataFrame | None, err: str | None) -> Non
         title=f"Top 10 provinces by registered enterprises ({year_label})",
         x_title="Total enterprises (count)",
         y_title="Province",
-        height=440,
+        height=420,
     )
     ui.render_plotly_chart(fig, key="overview_province_bar")
 
@@ -249,17 +249,14 @@ def main() -> None:
         last_updated=last_updated,
     )
 
-    trend_col, geo_col = st.columns((1, 1))
-    with trend_col:
-        _render_registration_trend(
-            registrations_df if isinstance(registrations_df, pd.DataFrame) else None,
-            reg_error,
-        )
-    with geo_col:
-        _render_province_comparison(
-            stock_df if isinstance(stock_df, pd.DataFrame) else None,
-            stock_error,
-        )
+    _render_registration_trend(
+        registrations_df if isinstance(registrations_df, pd.DataFrame) else None,
+        reg_error,
+    )
+    _render_province_comparison(
+        stock_df if isinstance(stock_df, pd.DataFrame) else None,
+        stock_error,
+    )
 
     _render_cdc_ticker(cdc_df if isinstance(cdc_df, pd.DataFrame) else None, cdc_error)
 

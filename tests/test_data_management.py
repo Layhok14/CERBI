@@ -320,43 +320,25 @@ def _text(at: AppTest) -> str:
     return "\n".join(m.value for m in at.markdown) + "\n".join(c.value for c in at.caption)
 
 
-def test_page_shows_health_sources_upload_and_history(page: dict[str, Any]) -> None:
+def test_page_shows_health_and_cdc_throughput(page: dict[str, Any]) -> None:
     at = _run()
     assert not at.exception
     text = _text(at)
     for expected in (
-        "Admin Data Management",
+        "Health &amp; CDC",
         "Pipeline and infrastructure health",
         "CDC stream throughput",
-        "Configured data sources",
-        "CSV upload and validation",
-        "Pipeline run history and error log",
         "Debezium Connect unreachable",
-        "Degraded",
         "No CDC events in the last 24 hours",
         "Batch sources",
         "1 source failed on the last run",
-        "ERROR fdi_projects: LoadError: insert failed",
     ):
         assert expected in text, expected
-    for key in DATASET_REGISTRY:  # one Run ETL button per registered source
-        assert at.button(key=f"dm_run_{key}").label == "Run ETL"
     assert "—" not in text and "·" not in text
-    assert "SUCCESS" not in text.replace("application.pipeline_run", "")  # sentence-case badges
-    sidebar = at.sidebar.markdown[0].value
+    sidebar = "\n".join(m.value for m in at.sidebar.markdown)
     assert "Admin Operations" in sidebar and "CDC stream:" not in sidebar
-
-
-def test_run_etl_button_triggers_runner_and_reports_preserved_data(page: dict[str, Any]) -> None:
-    at = _run()
-    at.button(key="dm_run_fdi_projects").click()
-    at = _run(at)
-    assert not at.exception
-    assert page["calls"] == [("fdi_projects", {"source_path": None, "use_snapshot": True})]
-    assert "existing warehouse rows were kept" in "\n".join(s.value for s in at.success)
-    outcome = at.dataframe[0].value
-    assert outcome.loc[0, "Status"] == "Failed"
-    assert outcome.loc[0, "Warehouse rows before"] == outcome.loc[0, "Warehouse rows after"] == 3
+    assert 'href="/admin-datasets"' in sidebar
+    assert 'href="/admin-history"' in sidebar
 
 
 def test_run_all_uses_every_registered_pipeline(page: dict[str, Any]) -> None:
@@ -364,19 +346,6 @@ def test_run_all_uses_every_registered_pipeline(page: dict[str, Any]) -> None:
     at.button(key="dm_run_all").click()
     _run(at)
     assert [key for key, _ in page["calls"]] == list(DATASET_REGISTRY)
-
-
-def test_search_filters_sources_and_history(page: dict[str, Any]) -> None:
-    at = _run()
-    at.text_input(key="dm_search").set_value("regulation")
-    at = _run(at)
-    assert not at.exception
-    run_buttons = [
-        b.key for b in at.button if (b.key or "").startswith("dm_run_") and b.key != "dm_run_all"
-    ]
-    assert run_buttons == ["dm_run_regulations"]
-    text = _text(at)
-    assert "Showing 1 of 3 runs matching the search" in text
 
 
 def test_throughput_chart_renders_when_events_exist(
@@ -407,16 +376,16 @@ def test_page_survives_postgres_and_cdc_outages(env: None, monkeypatch: pytest.M
     at = _run()
     assert not at.exception
     errors = "\n".join(e.value for e in at.error)
-    assert "Run history is unavailable" in errors and "CDC health could not be checked" in errors
+    assert "CDC health could not be checked" in errors
     assert "Throughput is unavailable" in errors
-    assert "could not be read" in "\n".join(w.value for w in at.warning)
 
 
 def test_public_pages_do_not_import_admin_or_runner() -> None:
-    """Admin controls stay on the Data Management page (docs/rules.md §4)."""
+    """Admin controls stay on the Admin pages (docs/rules.md §4)."""
     admin_modules = {"cerbi.etl_pipeline.runner", "cerbi.ui.admin_data", "cerbi.etl_pipeline"}
+    admin_pages = {PAGE.name, "6_admin_datasets.py", "7_admin_history.py"}
     for path in PAGES_DIR.glob("*.py"):
-        if path == PAGE:
+        if path.name in admin_pages:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imported: set[str] = set()

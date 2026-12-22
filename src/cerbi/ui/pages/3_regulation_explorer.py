@@ -298,8 +298,7 @@ def build_topic_figure(df: pd.DataFrame) -> go.Figure:
     ui.apply_cerbi_chart_theme(
         fig,
         title="Regulations by topic",
-        subtitle="Category tags in the current selection",
-        height=max(200, 44 * len(counts) + 96),
+        height=max(200, 44 * len(counts) + 84),
     )
     fig.update_layout(margin={"l": 8, "r": 28, "t": 68, "b": 8}, showlegend=False)
     fig.update_xaxes(
@@ -334,10 +333,7 @@ def render_facet(df: pd.DataFrame, filters: RegulationFilters, facet: str) -> bo
 
 def render_header() -> None:
     """Clean page title rendered directly on the canvas with zero border clipping."""
-    ui.render_topbar_title(
-        "Regulation Explorer",
-        "Key Cambodian commercial and investment laws",
-    )
+    ui.render_topbar_title("Regulation Explorer")
 
 
 def render_kpi_overview(result: pd.DataFrame, total: int) -> None:
@@ -506,7 +502,6 @@ def main() -> None:
             ui.render_plotly_chart(fig, key="reg_timeline")
             if undated:
                 st.caption(f"{undated} matching regulation(s) have no recorded dates.")
-            st.caption(CONTEXT_NOTE)
     else:
         render_overview_row(result)
         with ui.bento_card("timeline"):
@@ -514,7 +509,6 @@ def main() -> None:
             ui.render_plotly_chart(fig, key="reg_timeline")
             if undated:
                 st.caption(f"{undated} matching regulation(s) have no recorded dates.")
-            st.caption(CONTEXT_NOTE)
         st.markdown(f"#### Regulations ({len(result)})")
         for start in range(0, len(rows), 2):
             pair = rows[start : start + 2]

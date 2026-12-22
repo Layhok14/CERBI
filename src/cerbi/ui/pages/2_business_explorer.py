@@ -180,14 +180,14 @@ def _render_filters() -> dict[str, Any]:
 
     _sync_filter_event(year, province_code, sector_code)
 
-    st.caption(f"Showing {selected_year}, {selected_province}, {selected_sector}.")
-
     return {"year": year, "province_code": province_code, "sector_code": sector_code}
 
 
-def _paginate_df(df: pd.DataFrame, *, key: str) -> pd.DataFrame:
+def _paginate_df(
+    df: pd.DataFrame, *, key: str, download_filename: str | None = None
+) -> pd.DataFrame:
     total = len(df)
-    c1, c2, c3 = st.columns((1, 1, 2))
+    c1, c2, c3 = st.columns(3, gap="medium", vertical_alignment="bottom")
     page_size = c1.selectbox(
         "Rows per page", options=[10, 25, 50, 100], index=0, key=f"{key}_size"
     )
@@ -195,9 +195,24 @@ def _paginate_df(df: pd.DataFrame, *, key: str) -> pd.DataFrame:
     page = c2.number_input(
         "Page", min_value=1, max_value=max_page, value=1, step=1, key=f"{key}_page"
     )
+    if download_filename:
+        with c3:
+            st.download_button(
+                "Download CSV",
+                data=df.to_csv(index=False).encode("utf-8"),
+                file_name=download_filename,
+                mime="text/csv",
+                width="stretch",
+                key=f"{key}_dl",
+            )
     start = (int(page) - 1) * int(page_size)
     end = start + int(page_size)
-    c3.caption(f"Showing {start + 1}-{min(end, total)} of {total} rows")
+    st.markdown(
+        f'<div style="font-size:13px;color:{ui.COLORS["text_muted"]};'
+        f'text-align:center;margin:8px 0 12px;">'
+        f"Page {int(page)} / {max_page} ({start + 1}-{min(end, total)} of {total})</div>",
+        unsafe_allow_html=True,
+    )
     return df.iloc[start:end].copy()
 
 
@@ -259,7 +274,12 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
         color_discrete_sequence=[ui.CHART_PALETTE[0]],
         labels={name_col: "Province", "total_enterprises": "Total enterprises (count)"},
     )
-    fig.update_traces(texttemplate="%{x:,.0f}", textposition="outside", cliponaxis=False)
+    fig.update_traces(
+        texttemplate="%{x:,.0f}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate="%{y}: %{x:,.0f} enterprises<extra></extra>",
+    )
     fig.update_xaxes(rangemode="tozero", range=[0, max_val * 1.18] if max_val > 0 else None)
     ui.apply_cerbi_chart_theme(
         fig,
@@ -305,7 +325,11 @@ def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFra
         color_discrete_sequence=list(ui.CHART_PALETTE),
         hole=0.35,
     )
-    fig.update_traces(textposition="inside", textinfo="percent+label")
+    fig.update_traces(
+        textposition="inside",
+        textinfo="percent+label",
+        hovertemplate="%{label}: %{value:,.0f} enterprises (%{percent})<extra></extra>",
+    )
     ui.apply_cerbi_chart_theme(
         fig,
         title="Registered enterprises by NSSF sector",
@@ -350,11 +374,13 @@ def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
         y_label = "Approved projects (count)"
         title = "Approved FDI projects by sector"
         text_template = "%{y:,.0f}"
+        hover_template = "%{x}: %{y:,.0f} projects<extra></extra>"
     elif plot_df["investment_usd_millions"].notna().any():
         y_col = "investment_usd_millions"
         y_label = "Investment (USD millions)"
         title = "Approved FDI value by sector"
         text_template = "$%{y:,.1f}M"
+        hover_template = "%{x}: $%{y:,.1f}M<extra></extra>"
     else:
         st.info("FDI records are present but missing plottable project or investment values.")
         return df
@@ -368,7 +394,12 @@ def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
         color_discrete_sequence=[ui.CHART_PALETTE[0]],
         labels={name_col: "Sector", y_col: y_label},
     )
-    fig.update_traces(texttemplate=text_template, textposition="outside", cliponaxis=False)
+    fig.update_traces(
+        texttemplate=text_template,
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=hover_template,
+    )
     fig.update_yaxes(rangemode="tozero", range=[0, max_val * 1.18] if max_val > 0 else None)
     ui.apply_cerbi_chart_theme(
         fig,
@@ -427,13 +458,12 @@ def _render_detail_table(
     ]
     combined = combined.loc[:, ordered]
 
-    page_df = _paginate_df(combined, key="business_explorer_table")
-    st.dataframe(page_df, use_container_width=True, hide_index=True)
-    _render_csv_download(
+    page_df = _paginate_df(
         combined,
-        filename="cerbi_business_explorer_filtered.csv",
-        label="Download filtered results (CSV)",
+        key="business_explorer_table",
+        download_filename="cerbi_business_explorer_filtered.csv",
     )
+    st.dataframe(page_df, use_container_width=True, hide_index=True)
 
 
 def main() -> None:
@@ -441,22 +471,15 @@ def main() -> None:
     ui.configure_page(PAGE_TITLE, page_icon=":bar_chart:", layout="wide")
     ui.inject_bento_styles()
     ui.render_sidebar_shell(active="Business Explorer")
-    ui.render_topbar_title(
-        "Business & Sector Explorer",
-        "Explore provincial enterprise counts, NSSF sectoral breakdowns, and approved FDI "
-        "projects.",
-    )
+    ui.render_topbar_title("Business & Sector Explorer")
 
     filters = _render_filters()
     year = filters["year"]
     province_code = filters["province_code"]
     sector_code = filters["sector_code"]
 
-    left, right = st.columns((1, 1))
-    with left:
-        province_df = _render_province_view(year, province_code)
-    with right:
-        sector_df = _render_sector_view(year, sector_code)
+    province_df = _render_province_view(year, province_code)
+    sector_df = _render_sector_view(year, sector_code)
 
     fdi_df = _render_fdi_view(year, sector_code)
     _render_detail_table(province_df, sector_df, fdi_df)

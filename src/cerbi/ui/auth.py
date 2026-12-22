@@ -11,6 +11,8 @@ import getpass
 import hashlib
 import hmac
 import secrets
+import string
+from pathlib import Path
 from typing import Any, Final
 
 import streamlit as st
@@ -23,6 +25,78 @@ _SCRYPT_R: Final[int] = 8
 _SCRYPT_P: Final[int] = 1
 _SCRYPT_DKLEN: Final[int] = 32
 _HASH_PREFIX: Final[str] = "scrypt"
+MIN_PASSWORD_LENGTH: Final[int] = 12
+_SPECIAL_CHARS: Final[str] = "!@#$%^&*()-_=+"
+
+
+def password_policy_checks(password: str) -> list[tuple[str, bool]]:
+    """Return `(rule_description, passed)` checks for a new admin password."""
+    return [
+        (f"At least {MIN_PASSWORD_LENGTH} characters", len(password) >= MIN_PASSWORD_LENGTH),
+        ("At least one uppercase letter", any(ch.isupper() for ch in password)),
+        ("At least one lowercase letter", any(ch.islower() for ch in password)),
+        ("At least one digit", any(ch.isdigit() for ch in password)),
+        (
+            "At least one special character",
+            any(not ch.isalnum() and not ch.isspace() for ch in password),
+        ),
+        ("No spaces", not any(ch.isspace() for ch in password)),
+    ]
+
+
+def validate_password_strength(password: str) -> list[str]:
+    """Return policy violations for a new admin password (empty list when valid)."""
+    return [label for label, passed in password_policy_checks(password) if not passed]
+
+
+def generate_strong_password(length: int = 16) -> str:
+    """Generate a random password meeting every rule in `password_policy_checks`."""
+    target_len = max(length, MIN_PASSWORD_LENGTH)
+    rng = secrets.SystemRandom()
+    chars = [
+        secrets.choice(string.ascii_uppercase),
+        secrets.choice(string.ascii_lowercase),
+        secrets.choice(string.digits),
+        secrets.choice(_SPECIAL_CHARS),
+    ]
+    alphabet = string.ascii_letters + string.digits + _SPECIAL_CHARS
+    chars.extend(secrets.choice(alphabet) for _ in range(target_len - len(chars)))
+    rng.shuffle(chars)
+    return "".join(chars)
+
+
+def write_admin_env(
+    username: str,
+    password: str,
+    password_hash: str,
+    env_path: Path = Path(".env"),
+) -> Path:
+    """Upsert `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_PASSWORD_HASH` in `.env`."""
+    updates = {
+        "ADMIN_USERNAME": username.strip(),
+        "ADMIN_PASSWORD": password,
+        "ADMIN_PASSWORD_HASH": password_hash,
+    }
+    lines: list[str] = (
+        env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    )
+    seen: set[str] = set()
+    updated_lines: list[str] = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip() if "=" in line else ""
+        if key in updates:
+            updated_lines.append(f"{key}={updates[key]}")
+            seen.add(key)
+        else:
+            updated_lines.append(line)
+    missing = [key for key in updates if key not in seen]
+    if missing:
+        if updated_lines and updated_lines[-1].strip():
+            updated_lines.append("")
+        for key in missing:
+            updated_lines.append(f"{key}={updates[key]}")
+    env_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+    return env_path
 
 
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
@@ -123,7 +197,7 @@ def render_admin_login_gate(cfg: Any | None = None) -> bool:
         return True
 
     ui.render_sidebar_shell(
-        active="Data Management",
+        active="Health & CDC",
         groups=ui.ADMIN_NAV_GROUPS,
         footer=ui.ADMIN_FOOTER,
         brand_sub="Admin Operations",
@@ -134,9 +208,7 @@ def render_admin_login_gate(cfg: Any | None = None) -> bool:
         st.markdown(
             '<div style="text-align:center;padding:3rem 0 1rem;">'
             f'<h1 style="margin:0;color:{ui.COLORS["text_primary"]};font-size:28px;">'
-            "Admin Sign In</h1>"
-            f'<p style="margin:8px 0 0;color:{ui.COLORS["text_secondary"]};font-size:14px;">'
-            "Manage datasets, uploads, and pipeline health.</p></div>",
+            "Admin Sign In</h1></div>",
             unsafe_allow_html=True,
         )
         if not is_admin_auth_configured(resolved):
@@ -160,15 +232,38 @@ def render_admin_login_gate(cfg: Any | None = None) -> bool:
     return False
 
 
+def _print_policy_checklist(password: str) -> bool:
+    checks = password_policy_checks(password)
+    for label, passed in checks:
+        status = "PASS" if passed else "FAIL"
+        print(f"  [{status}] {label}")
+    return all(passed for _, passed in checks)
+
+
 def main() -> None:
-    """CLI helper: prompt for an admin password and print its scrypt hash."""
-    password = getpass.getpass("Admin password: ")
-    confirm = getpass.getpass("Confirm password: ")
-    if not password:
-        raise SystemExit("Password cannot be empty.")
-    if password != confirm:
-        raise SystemExit("Passwords do not match.")
-    print(hash_password(password))
+    """Interactive CLI helper: configure admin username/password and save to `.env`."""
+    raw_user = input("Admin username [admin]: ").strip()
+    username = raw_user or "admin"
+
+    while True:
+        password = getpass.getpass("Admin password (press Enter to auto-generate): ")
+        if not password:
+            password = generate_strong_password()
+            print(f"\nGenerated password: {password}")
+            _print_policy_checklist(password)
+            break
+        if _print_policy_checklist(password):
+            confirm = getpass.getpass("Confirm password: ")
+            if password == confirm:
+                break
+            print("Passwords do not match. Try again.\n")
+        else:
+            print("Password does not meet all rules. Try again.\n")
+
+    password_hash = hash_password(password)
+    env_path = write_admin_env(username, password, password_hash)
+    print(f"\nUpdated {env_path} with ADMIN_USERNAME, ADMIN_PASSWORD, and ADMIN_PASSWORD_HASH.")
+    print("Restart Streamlit to load the new admin credentials.")
 
 
 if __name__ == "__main__":

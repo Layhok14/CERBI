@@ -310,7 +310,6 @@ def test_submit_page_renders_shell_notice_form_and_feed(
     assert not at.exception
     text = _text(at)
     assert "Submit Business Activity" in text
-    assert "Data minimization:" in text
     assert "Recent Submissions" in text
     assert "—" not in text
 
@@ -326,7 +325,7 @@ def test_submit_form_validates_required_province(
     recorded = _install_mocks(monkeypatch, queries_module)
     at = _run()
 
-    assert at.button[0].label == "Submit Report"
+    assert at.button[0].label == "Submit report"
     at.button[0].click()  # Submit Report without picking a province
     at = _run(at)
     assert not at.exception

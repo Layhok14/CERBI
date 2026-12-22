@@ -241,7 +241,10 @@ Centralize a shared Plotly layout helper (e.g., `apply_cerbi_chart_theme(fig, ..
 
 ### 6.3 Labels, Axes, Legends & Tooltips
 
-- **Title & Subtitle:** Centered sentence-case title using `<What is measured> by <group>` (`x=0.5`, `xanchor="center"`, `15px` SemiBold `#0F172A`, top padding `pad.t=16`) + subtitle (`12px` `#475569`) stating unit, grain, and period (e.g., *"New business registrations by year: count of firms (flow), 2022–2024"*). Avoid stacked parentheses or em-dashes in chart titles.
+- **Title & Subtitle:** Centered sentence-case title using `<What is measured> by <group>` (`x=0.5`, `xanchor="center"`, `15px` SemiBold `#0F172A`). Omit chart subtitles when the title already states the metric and period. Avoid stacked parentheses or em-dashes in chart titles.
+- **Legend Placement:** Center horizontal legends directly below the title (`x=0.5`, `y=1.02`, `yanchor="bottom"`, `margin.t >= 88`) so legends and titles never overlap at any viewport width.
+- **Full-Width Charts:** Stack major charts full-width rather than placing two wide charts side-by-side so titles, labels, and bars never clip when the sidebar is open.
+- **Clean Tooltips:** Use human-readable `hovertemplate` strings with units (e.g., `%{y}: %{x:,.0f} enterprises`). Never expose raw column names like `sector_name_en=...`.
 - **Axes:**
   - Always label **both** axes in sentence case using `Measure (unit)` (e.g., `New registrations (count)`, `Total enterprises (count)`, `Approved projects (count)`, `Investment (USD millions)`). Never leave an axis blank (`title=None`) or use bare labels like `"Rows"` or `"%"`.
   - Keep clear spacing between axis titles and tick labels (`title_standoff=8` on x-axis, `title_standoff=10` on y-axis, `automargin=True`).
@@ -385,7 +388,10 @@ Every page, component, and UI string must be clear, calm, and usable for real pe
 - **Adaptive single-result layout:** When filters narrow results down to 1 item, switch from the aggregate summary/spotlight grid to a single full-width detail card so the item is never duplicated and half the screen is never left empty.
 - **Visible sidebar controls & grouped nav:** Group sidebar links under plain section labels (`Explorer`, `Operations`) and style both the collapse and expand sidebar toggle buttons with clear borders, hover states, and `:focus-visible` outlines. Keep generous top padding (at least `3.5rem`) so headers never clip when the sidebar collapses.
 - **No clipped chart footers:** Wrap long Plotly provenance annotations across 2 lines so source metadata never clips horizontally.
-- **Full-width KPI strip & non-clipping pills:** Place 3 to 5 top-level metrics inside one full-width `render_kpi_strip` bar separated by subtle vertical `#E2E8F0` dividers (with `white-space: nowrap` on values so date ranges like `2005-2023` never break mid-year). Give each `st.pills` filter facet its own full-width row with `wrap=True` so options never clip behind neighboring columns.
+- **Split square KPI boxes (2 lines, centered):** Render each metric in `render_kpi_strip` (and Admin health cells) as its own separate bordered box with sharp corners (`border-radius: 0`), centered text (`text-align: center`), and 2 lines only (label + value). Do not wrap KPI boxes in one shared outer container or add filler 3rd-line captions. Give each `st.pills` filter facet its own full-width row with `wrap=True` so options never clip behind neighboring columns.
+- **Zero public engineering jargon:** Keep `OLTP`, `CDC`, `PostgreSQL`, `ClickHouse`, `Debezium`, `Official (DataEF)`/`(ODC)` badges, and sidebar footer copy off the public portal. Keep operational controls inside the 3 auth-gated Admin pages (`Health & CDC`, `Datasets & Uploads`, `Run History`).
+- **Text-only SPA sidebar navigation:** Omit decorative icons from sidebar navigation links and use native `st.sidebar.page_link` in multipage mode so navigating between pages preserves `st.session_state` (including Admin sign-in). Keep sidebar width scoped to `[aria-expanded="true"]` and `.block-container` at `max-width: 100%` so content expands smoothly when collapsed.
+- **Feedback on actions:** Refresh buttons show a timestamped `st.toast(...)` confirmation even when counts are unchanged. Error/attention lists on Admin pages render as structured tables (`Stage | Status | Detail`) rather than inline caption strings.
 
 ### 10.2 Copy & Punctuation (No Em-Dash Rule)
 
