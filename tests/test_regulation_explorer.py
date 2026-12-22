@@ -125,7 +125,6 @@ def test_page_renders_bento_sections_links_and_provenance(
     for expected in (
         "Regulation Explorer",
         "Matching regulations",
-        "Latest regulation in effect",
         "Law on Commercial Enterprises",
         "Comply with LCE 2005",
         "Source link unavailable",  # the Prakas row has no URL
@@ -209,7 +208,7 @@ def test_shell_sidebar_and_top_bar(monkeypatch: pytest.MonkeyPatch, queries_modu
     assert sidebar.count('title="Coming soon"') == 0  # all 5 pages are implemented
     assert "cerbi-cta" not in sidebar  # no dark promo CTA for unbuilt features
     text = _text(at)
-    assert "Official (ODC)" in text and "Compliance points" in text
+    assert "Compliance points" in text
     assert "—" not in text
 
 

@@ -241,7 +241,7 @@ Centralize a shared Plotly layout helper (e.g., `apply_cerbi_chart_theme(fig, ..
 
 ### 6.3 Labels, Axes, Legends & Tooltips
 
-- **Title & Subtitle:** Sentence-case title using `<What is measured> by <group>` (`15px`–`16px` SemiBold `#0F172A`, left-aligned) + subtitle (`12px` `#475569`) stating unit, grain, and period (e.g., *"New business registrations by year: count of firms (flow), 2022–2024"*). Avoid stacked parentheses or em-dashes in chart titles.
+- **Title & Subtitle:** Centered sentence-case title using `<What is measured> by <group>` (`x=0.5`, `xanchor="center"`, `15px` SemiBold `#0F172A`, top padding `pad.t=16`) + subtitle (`12px` `#475569`) stating unit, grain, and period (e.g., *"New business registrations by year: count of firms (flow), 2022–2024"*). Avoid stacked parentheses or em-dashes in chart titles.
 - **Axes:**
   - Always label **both** axes in sentence case using `Measure (unit)` (e.g., `New registrations (count)`, `Total enterprises (count)`, `Approved projects (count)`, `Investment (USD millions)`). Never leave an axis blank (`title=None`) or use bare labels like `"Rows"` or `"%"`.
   - Keep clear spacing between axis titles and tick labels (`title_standoff=8` on x-axis, `title_standoff=10` on y-axis, `automargin=True`).

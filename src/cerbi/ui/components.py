@@ -293,35 +293,37 @@ def render_empty_state(
 def apply_cerbi_chart_theme(
     fig: go.Figure,
     title: str,
-    subtitle: str,
+    subtitle: str = "",
     x_title: str | None = None,
     y_title: str | None = None,
     height: int = 380,
     provenance: str | None = None,
 ) -> go.Figure:
     """Apply CERBI typography, colors, gridlines, legend, and provenance footer to `fig`."""
+    title_html = html.escape(title)
+    if subtitle:
+        title_html += (
+            f"<br><span style='font-size:12px;color:{COLORS['text_secondary']};"
+            f"font-weight:400;'>{html.escape(subtitle)}</span>"
+        )
     fig.update_layout(
         height=height,
         title={
-            "text": (
-                f"{html.escape(title)}<br><span style='font-size:12px;"
-                f"color:{COLORS['text_secondary']};font-weight:400;'>"
-                f"{html.escape(subtitle)}</span>"
-            ),
-            "x": 0,
-            "xanchor": "left",
-            "y": 1,
+            "text": title_html,
+            "x": 0.5,
+            "xanchor": "center",
+            "y": 0.97,
             "yref": "container",
             "yanchor": "top",
-            "pad": {"t": 12},
-            "font": {"size": 16, "color": COLORS["text_primary"], "family": FONT_STACK},
+            "pad": {"t": 12, "b": 8},
+            "font": {"size": 15, "color": COLORS["text_primary"], "family": FONT_STACK},
         },
         font={"family": FONT_STACK, "size": 12, "color": COLORS["text_primary"]},
         paper_bgcolor=COLORS["bg_surface"],
         plot_bgcolor=COLORS["bg_surface"],
         colorway=list(CHART_PALETTE),
-        # Top margin leaves room for the 2-line title above the horizontal legend.
-        margin={"l": 16, "r": 16, "t": 110, "b": 96 if provenance else 40},
+        # Leave comfortable top margin for centered titles (and optional subtitle).
+        margin={"l": 16, "r": 16, "t": 96 if subtitle else 68, "b": 96 if provenance else 48},
         legend={"orientation": "h", "x": 0, "y": 1.08, "xanchor": "left", "yanchor": "bottom"},
         hoverlabel={
             "bgcolor": COLORS["bg_surface"],
@@ -750,6 +752,9 @@ _BENTO_CSS = f"""
   padding: 4px 20px;
   border-right: 1px solid {COLORS["border"]};
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }}
 .cerbi-kpi-item:last-child {{
   border-right: none;
@@ -775,18 +780,40 @@ _BENTO_CSS = f"""
   display: none;
 }}
 /* Keep "View source on ODC" pinned to the bottom edge of equal-height regulation cards. */
-[class*="st-key-cerbi-card-reg-"] [data-testid="stVerticalBlock"],
-[class*="st-key-cerbi-card-spotlight"] [data-testid="stVerticalBlock"] {{
+[class*="st-key-bento-reg-"] [data-testid="stVerticalBlock"],
+[class*="st-key-bento-spotlight"] [data-testid="stVerticalBlock"] {{
   display: flex;
   flex-direction: column;
   height: 100%;
 }}
-[class*="st-key-cerbi-card-reg-"]
-  [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]),
-[class*="st-key-cerbi-card-spotlight"]
+[class*="st-key-bento-reg-"] [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]),
+[class*="st-key-bento-spotlight"]
   [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]) {{
   margin-top: auto;
   padding-top: 8px;
+}}
+/* Plain, neutral key-value metadata tags (no pastel fills). */
+.cerbi-meta-row {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 4px 0 12px;
+}}
+.cerbi-meta-tag {{
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: {COLORS["bg_subtle"]};
+  border: 1px solid {COLORS["border"]};
+  font-size: 12px;
+  line-height: 1.35;
+  color: {COLORS["text_primary"]};
+}}
+.cerbi-meta-key {{
+  color: {COLORS["text_muted"]};
+  font-weight: 500;
 }}
 .cerbi-kpi-caption {{
   font-size: 12px;
@@ -1015,8 +1042,8 @@ ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
     ("Public portal", (("Public Explorer", "arrow_back", "/"),)),
 )
 
-PUBLIC_FOOTER: Final[str] = "Public Portal<br>Official regulatory data"
-ADMIN_FOOTER: Final[str] = "Admin workspace<br>Batch ETL and CDC monitoring"
+PUBLIC_FOOTER: Final[str] = ""
+ADMIN_FOOTER: Final[str] = ""
 
 PUBLIC_NAV: Final[tuple[NavItem, ...]] = tuple(
     item for _, items in PUBLIC_NAV_GROUPS for item in items
@@ -1199,13 +1226,16 @@ def render_sidebar_shell(
         footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
     else:
         footer_html = PUBLIC_FOOTER
+    footer_block = (
+        f'<div class="cerbi-sidebar-footer">{footer_html}</div>' if footer_html else ""
+    )
     st.sidebar.markdown(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
         '<div><div class="cerbi-brand-name">CERBI</div>'
         f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>'
         f"{groups_html}"
-        f'<div class="cerbi-sidebar-footer">{footer_html}</div>',
+        f"{footer_block}",
         unsafe_allow_html=True,
     )
 

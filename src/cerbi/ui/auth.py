@@ -106,10 +106,8 @@ def sign_out_admin() -> None:
 
 def render_admin_signout_button() -> None:
     """Render a quiet sign-out control in the admin sidebar."""
-    user = str(st.session_state.get(ADMIN_SESSION_KEY) or "").strip()
-    if not user:
+    if not st.session_state.get(ADMIN_SESSION_KEY):
         return
-    st.sidebar.caption(f"Signed in as **{user}**")
     if st.sidebar.button("Sign out", key="admin_sign_out", use_container_width=True):
         sign_out_admin()
         st.rerun()
@@ -130,27 +128,28 @@ def render_admin_login_gate(cfg: Any | None = None) -> bool:
         footer=ui.ADMIN_FOOTER,
         brand_sub="Admin Operations",
     )
-    ui.render_topbar_title(
-        "Admin Sign In",
-        "Sign in to run batch ETL pipelines, upload CSV files, and inspect CDC health.",
-        badge="Restricted",
-        tone="warning",
-    )
-
     resolved = _get_settings() if cfg is None else cfg
-    if not is_admin_auth_configured(resolved):
-        st.warning(
-            "Admin sign-in is not configured. Set `ADMIN_PASSWORD_HASH` in `.env` "
-            "(generate one with `uv run --offline python -m cerbi.ui.auth`) and reload."
+    _, center, _ = st.columns([1, 1.3, 1])
+    with center:
+        st.markdown(
+            '<div style="text-align:center;padding:3rem 0 1rem;">'
+            f'<h1 style="margin:0;color:{ui.COLORS["text_primary"]};font-size:28px;">'
+            "Admin Sign In</h1>"
+            f'<p style="margin:8px 0 0;color:{ui.COLORS["text_secondary"]};font-size:14px;">'
+            "Manage datasets, uploads, and pipeline health.</p></div>",
+            unsafe_allow_html=True,
         )
-        return False
+        if not is_admin_auth_configured(resolved):
+            st.warning(
+                "Admin sign-in is not configured. Set `ADMIN_PASSWORD_HASH` in `.env` "
+                "(generate one with `uv run --offline python -m cerbi.ui.auth`) and reload."
+            )
+            return False
 
-    col_left, _ = st.columns([5, 7])
-    with col_left:
         with st.form("admin_login_form", clear_on_submit=False):
             username = st.text_input("Username", key="admin_login_username")
             password = st.text_input("Password", type="password", key="admin_login_password")
-            submitted = st.form_submit_button("Sign in", type="primary")
+            submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
         if submitted:
             if verify_admin_credentials(username, password, resolved):
                 st.session_state[ADMIN_SESSION_KEY] = username.strip()

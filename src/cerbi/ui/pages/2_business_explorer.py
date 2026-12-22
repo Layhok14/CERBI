@@ -213,7 +213,6 @@ def _render_csv_download(df: pd.DataFrame, *, filename: str, label: str) -> None
 
 def _render_province_view(year: int | None, province_code: str | None) -> pd.DataFrame:
     st.subheader("Enterprise stock by province")
-    st.caption("Filtered by year and province.")
     df, err = ui.safe_call(
         "Enterprise stock unavailable",
         queries.get_enterprise_stock_by_province,
@@ -257,6 +256,7 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
         x="total_enterprises",
         y=name_col,
         orientation="h",
+        color_discrete_sequence=[ui.CHART_PALETTE[0]],
         labels={name_col: "Province", "total_enterprises": "Total enterprises (count)"},
     )
     fig.update_traces(texttemplate="%{x:,.0f}", textposition="outside", cliponaxis=False)
@@ -264,7 +264,6 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
     ui.apply_cerbi_chart_theme(
         fig,
         title=title,
-        subtitle=f"Total enterprise stock (count), {period_label}",
         x_title="Total enterprises (count)",
         y_title="Province",
         height=440,
@@ -275,7 +274,6 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
 
 def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
     st.subheader("NSSF sector breakdown")
-    st.caption("Filtered by year and sector.")
     df, err = ui.safe_call(
         "Sector enterprises unavailable",
         queries.get_sector_enterprises,
@@ -304,17 +302,17 @@ def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFra
         plot_df,
         names=name_col,
         values="registered_enterprises",
+        color_discrete_sequence=list(ui.CHART_PALETTE),
         hole=0.35,
     )
     fig.update_traces(textposition="inside", textinfo="percent+label")
     ui.apply_cerbi_chart_theme(
         fig,
         title="Registered enterprises by NSSF sector",
-        subtitle="Sector stock share (% of registered enterprises)",
         height=440,
     )
     fig.update_layout(
-        margin={"l": 16, "r": 180, "t": 72, "b": 90},
+        margin={"l": 16, "r": 180, "t": 68, "b": 48},
         legend={"orientation": "v", "x": 1.02, "y": 0.5, "xanchor": "left", "yanchor": "middle"},
     )
     ui.render_plotly_chart(fig, key="explorer_sector_pie")
@@ -323,7 +321,6 @@ def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFra
 
 def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
     st.subheader("Approved FDI projects")
-    st.caption("Filtered by year and sector.")
     df, err = ui.safe_call(
         "FDI projects unavailable",
         queries.get_fdi_projects,
@@ -343,25 +340,41 @@ def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
         plot_df["investment_usd_millions"] = pd.to_numeric(
             plot_df["investment_usd_millions"], errors="coerce"
         )
+    else:
+        plot_df["investment_usd_millions"] = pd.Series(dtype="float64")
     name_col = "sector_name_en" if "sector_name_en" in plot_df.columns else "sector_code"
     plot_df[name_col] = plot_df[name_col].fillna(plot_df.get("sector_code", "Unknown"))
-    plot_df = plot_df.sort_values("approved_projects", ascending=False)
 
-    max_val = float(plot_df["approved_projects"].max()) if not plot_df.empty else 0.0
+    if plot_df["approved_projects"].notna().any():
+        y_col = "approved_projects"
+        y_label = "Approved projects (count)"
+        title = "Approved FDI projects by sector"
+        text_template = "%{y:,.0f}"
+    elif plot_df["investment_usd_millions"].notna().any():
+        y_col = "investment_usd_millions"
+        y_label = "Investment (USD millions)"
+        title = "Approved FDI value by sector"
+        text_template = "$%{y:,.1f}M"
+    else:
+        st.info("FDI records are present but missing plottable project or investment values.")
+        return df
+
+    plot_df = plot_df.dropna(subset=[y_col]).sort_values(y_col, ascending=False)
+    max_val = float(plot_df[y_col].max()) if not plot_df.empty else 0.0
     fig = px.bar(
         plot_df,
         x=name_col,
-        y="approved_projects",
-        labels={name_col: "Sector", "approved_projects": "Approved projects (count)"},
+        y=y_col,
+        color_discrete_sequence=[ui.CHART_PALETTE[0]],
+        labels={name_col: "Sector", y_col: y_label},
     )
-    fig.update_traces(texttemplate="%{y:,.0f}", textposition="outside", cliponaxis=False)
+    fig.update_traces(texttemplate=text_template, textposition="outside", cliponaxis=False)
     fig.update_yaxes(rangemode="tozero", range=[0, max_val * 1.18] if max_val > 0 else None)
     ui.apply_cerbi_chart_theme(
         fig,
-        title="Approved FDI projects by sector",
-        subtitle="Investment flow (count of approved projects)",
+        title=title,
         x_title="Sector",
-        y_title="Approved projects (count)",
+        y_title=y_label,
         height=440,
     )
     ui.render_plotly_chart(fig, key="explorer_fdi_bar")
@@ -432,7 +445,6 @@ def main() -> None:
         "Business & Sector Explorer",
         "Explore provincial enterprise counts, NSSF sectoral breakdowns, and approved FDI "
         "projects.",
-        badge="Official (DataEF)",
     )
 
     filters = _render_filters()

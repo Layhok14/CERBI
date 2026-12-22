@@ -311,7 +311,7 @@ def test_submit_page_renders_shell_notice_form_and_feed(
     text = _text(at)
     assert "Submit Business Activity" in text
     assert "Data minimization:" in text
-    assert "Live (CDC)" in text
+    assert "Recent Submissions" in text
     assert "—" not in text
 
     sidebar = "\n".join(m.value for m in at.sidebar.markdown)
