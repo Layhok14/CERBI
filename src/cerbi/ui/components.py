@@ -8,6 +8,7 @@ This module never queries storage; pages pass in data returned by `cerbi.db.quer
 from __future__ import annotations
 
 import html
+import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from typing import Any, Final, Literal
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Design tokens (docs/design.md §2–§3, §6)
@@ -972,6 +975,20 @@ def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
 
 
 PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = build_nav_groups()
+# Admin shell: operations first, public pages listed below so admins can return to them.
+ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
+    (
+        "Operations",
+        (
+            ("Data Management", "database", None),
+            ("Pipeline Monitoring", "monitoring", None),
+        ),
+    ),
+    ("Public portal", (("Public Explorer", "arrow_back", None),)),
+)
+
+PUBLIC_FOOTER: Final[str] = "Public Portal<br>Official regulatory data"
+ADMIN_FOOTER: Final[str] = "Admin workspace<br>Batch ETL and CDC monitoring"
 
 PUBLIC_NAV: Final[tuple[NavItem, ...]] = tuple(
     item for _, items in PUBLIC_NAV_GROUPS for item in items
@@ -1142,7 +1159,7 @@ def render_sidebar_shell(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
         '<div><div class="cerbi-brand-name">CERBI</div>'
-        '<div class="cerbi-brand-sub">Cambodia Explorer</div></div></div>'
+        f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>'
         f"{groups_html}"
         f'<div class="cerbi-sidebar-footer">{footer_html}</div>',
         unsafe_allow_html=True,
@@ -1165,3 +1182,116 @@ def render_topbar_title(
         f"{badge_html}</div>",
         unsafe_allow_html=True,
     )
+
+
+# ---------------------------------------------------------------------------
+# Compatibility helpers used by data-explorer pages
+# ---------------------------------------------------------------------------
+
+
+def safe_call(
+    label: str, fn: Callable[..., Any], *args: Any, **kwargs: Any
+) -> tuple[Any, str | None]:
+    """Run a query call and return (result, user_message).
+
+    Logs exception details and returns a generic user-facing message on failure.
+    """
+    try:
+        return fn(*args, **kwargs), None
+    except Exception:  # noqa: BLE001 - UI should show a clear state, not internals
+        logger.exception("UI data load failed: %s", label)
+        return None, f"{label}. Please try again or check service status."
+
+
+def is_empty(value: Any) -> bool:
+    """Return True for None/empty DataFrame/empty mapping values."""
+    if value is None:
+        return True
+    if isinstance(value, pd.DataFrame):
+        return value.empty
+    if isinstance(value, dict):
+        return len(value) == 0
+    return False
+
+
+def fmt_int(value: Any) -> str:
+    """Format a numeric value as an integer string."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return MISSING_VALUE
+    try:
+        return f"{int(round(float(value))):,}"
+    except (TypeError, ValueError):
+        return MISSING_VALUE
+
+
+def fmt_usd_millions(value: Any) -> str:
+    """Format a numeric value as USD millions."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return MISSING_VALUE
+    try:
+        return f"US$ {float(value):,.1f}M"
+    except (TypeError, ValueError):
+        return MISSING_VALUE
+
+
+def last_updated_text(df: pd.DataFrame | None, column: str = "updated_at") -> str | None:
+    """Return a formatted last-updated timestamp from a dataframe column."""
+    if not isinstance(df, pd.DataFrame) or df.empty or column not in df.columns:
+        return None
+    ts = pd.to_datetime(df[column], errors="coerce", utc=True).dropna()
+    if ts.empty:
+        return None
+    return ts.max().strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def provenance_caption(*parts: str | None) -> None:
+    """Render a compact provenance caption from non-empty parts."""
+    text = " ".join(part.strip() for part in parts if part and part.strip())
+    if text:
+        st.caption(text)
+
+
+def build_options(
+    df: pd.DataFrame | None, code_col: str, name_col: str | None = None
+) -> dict[str, str]:
+    """Build sorted option labels from a dataframe."""
+    options: dict[str, str] = {}
+    if not isinstance(df, pd.DataFrame) or df.empty or code_col not in df.columns:
+        return options
+    label_col = name_col if name_col and name_col in df.columns else code_col
+    cols = [code_col] if label_col == code_col else [code_col, label_col]
+    for _, row in df[cols].drop_duplicates().iterrows():
+        code = str(row.get(code_col) or "").strip()
+        if not code:
+            continue
+        name = row.get(label_col)
+        name_text = "" if name is None or (isinstance(name, float) and pd.isna(name)) else str(name)
+        name_text = name_text.strip()
+        options[code] = f"{code} - {name_text}" if name_text and name_text != code else code
+    return dict(sorted(options.items(), key=lambda item: item[1]))
+
+
+def build_year_options(*dfs: pd.DataFrame | None) -> list[int]:
+    """Collect sorted distinct years from one or more dataframes."""
+    years: set[int] = set()
+    for df in dfs:
+        if not isinstance(df, pd.DataFrame) or df.empty or "year" not in df.columns:
+            continue
+        for value in pd.to_numeric(df["year"], errors="coerce").dropna().astype(int).tolist():
+            years.add(value)
+    return sorted(years, reverse=True)
+
+
+def render_page_intro(title: str, description: str) -> None:
+    """Render a simple page title/description (compat helper)."""
+    render_topbar_title(title, description)
+
+
+def render_error_banner(message: str) -> None:
+    """Render a user-safe error/info banner (no raw exception details)."""
+    st.info(message)
+
+
+def render_plotly_chart(fig: Any, *, key: str | None = None) -> None:
+    """Render a Plotly chart with shared config."""
+    st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG, key=key)

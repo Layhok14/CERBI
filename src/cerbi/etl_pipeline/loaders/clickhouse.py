@@ -38,6 +38,8 @@ def load(dataset: DatasetConfig, df: pd.DataFrame, client: Client | None = None)
 
 
 def _to_python(value: Any) -> Any:
+    if isinstance(value, list | tuple):  # ClickHouse Array columns
+        return list(value)
     if pd.isna(value):
         return None
     return value.to_pydatetime() if isinstance(value, pd.Timestamp) else value

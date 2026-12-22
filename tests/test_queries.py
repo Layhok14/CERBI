@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib
 import sys
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+import pandas as pd
 import pytest
 from test_config import REQUIRED_ENV_VARS
 
@@ -28,7 +30,7 @@ def test_all_clickhouse_queries_use_final_deduplication(
 ) -> None:
     queries = _load_queries(monkeypatch)
     ch_files = sorted(queries.QUERIES_DIR.glob("ch_*.sql"))
-    assert len(ch_files) == 13
+    assert len(ch_files) == 15
 
     for sql_file in ch_files:
         content = sql_file.read_text(encoding="utf-8")
@@ -40,7 +42,7 @@ def test_all_postgres_queries_use_bound_parameters(
 ) -> None:
     queries = _load_queries(monkeypatch)
     pg_files = sorted(queries.QUERIES_DIR.glob("pg_*.sql"))
-    assert len(pg_files) == 3
+    assert len(pg_files) == 5
 
     for sql_file in pg_files:
         content = sql_file.read_text(encoding="utf-8")
@@ -119,6 +121,32 @@ def test_postgres_query_helpers_bind_parameters(
     assert empty_df.empty
     assert list(empty_df.columns) == ["run_id", "status"]
 
+    fake_cursor.fetchone.return_value = {
+        "run_id": "11111111-1111-1111-1111-111111111111",
+        "dataset_name": "enterprise_stock",
+        "status": "RUNNING",
+    }
+    started = queries.insert_pipeline_run(dataset_name="enterprise_stock")
+    assert started["status"] == "RUNNING"
+
+    fake_cursor.fetchone.return_value = {
+        "run_id": "11111111-1111-1111-1111-111111111111",
+        "dataset_name": "enterprise_stock",
+        "status": "SUCCESS",
+        "rows_loaded": 25,
+    }
+    updated = queries.update_pipeline_run(
+        run_id="11111111-1111-1111-1111-111111111111",
+        status="SUCCESS",
+        rows_extracted=25,
+        rows_validated=25,
+        rows_rejected=0,
+        rows_loaded=25,
+        finished=True,
+    )
+    assert updated["status"] == "SUCCESS"
+    assert updated["rows_loaded"] == 25
+
 
 def test_get_cdc_arrivals_for_ids_binds_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     from datetime import UTC, datetime, timedelta, timezone
@@ -155,6 +183,8 @@ def test_get_cdc_arrivals_for_ids_handles_empty(monkeypatch: pytest.MonkeyPatch)
 
     no_ids = queries.get_cdc_arrivals_for_ids([], datetime.now(UTC), client=fake_client)
     assert no_ids.empty and fake_client.query.call_count == 1
+
+
 def test_table_row_count_binds_database_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
     queries = _load_queries(monkeypatch)
     fake_result = MagicMock(result_rows=[(29,)], column_names=["row_count"])
@@ -164,3 +194,40 @@ def test_table_row_count_binds_database_and_table(monkeypatch: pytest.MonkeyPatc
     assert queries.get_table_row_count("analytics.dim_sector", client=fake_client) == 29
     _, kwargs = fake_client.query.call_args
     assert kwargs["parameters"] == {"database": "analytics", "table": "dim_sector"}
+
+
+def test_table_freshness_binds_identifiers_and_handles_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    stamp = datetime(2026, 12, 22, 4, 0, tzinfo=UTC)
+    fake_client = MagicMock()
+    fake_client.query.return_value = MagicMock(
+        result_rows=[(25, stamp)], column_names=["row_count", "last_updated"]
+    )
+
+    fresh = queries.get_table_freshness("analytics.fact_enterprise_stock", client=fake_client)
+    assert fresh["row_count"] == 25
+    assert pd.Timestamp(fresh["last_updated"]) == pd.Timestamp(stamp)
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"] == {"database": "analytics", "table": "fact_enterprise_stock"}
+
+    fake_client.query.return_value = MagicMock(
+        result_rows=[(0, datetime(1970, 1, 1, tzinfo=UTC))],
+        column_names=["row_count", "last_updated"],
+    )
+    empty = queries.get_table_freshness("analytics.fact_fdi_projects", client=fake_client)
+    assert empty == {"row_count": 0, "last_updated": None}
+
+
+def test_cdc_throughput_binds_hours_and_keeps_columns_when_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queries = _load_queries(monkeypatch)
+    fake_client = MagicMock()
+    fake_client.query.return_value = MagicMock(result_rows=[], column_names=[])
+
+    df = queries.get_cdc_throughput(hours=0, client=fake_client)
+    assert list(df.columns) == ["bucket", "events"] and df.empty
+    _, kwargs = fake_client.query.call_args
+    assert kwargs["parameters"] == {"hours": 1}
