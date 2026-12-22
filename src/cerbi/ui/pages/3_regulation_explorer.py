@@ -270,7 +270,6 @@ def build_timeline_figure(df: pd.DataFrame, updated_at: str) -> tuple[go.Figure,
         subtitle="Promulgation and effective dates (reference timeline)",
         x_title="Date",
         height=timeline_height(len(labels)),
-        provenance=timeline_provenance(updated_at),
     )
     return fig, undated
 
@@ -441,7 +440,7 @@ def render_overview_row(result: pd.DataFrame) -> None:
             st.markdown("\n".join(f"- {ui.escape_markdown(item)}" for item in items))
         url = latest.get("source_url")
         if is_web_url(url):
-            st.link_button("View on ODC", str(url).strip(), type="secondary")
+            st.link_button("View source on ODC", str(url).strip(), type="secondary")
 
 
 def render_detail_card(row: pd.Series) -> None:
@@ -561,10 +560,6 @@ def main() -> None:
             for column, row in zip(cols, pair, strict=False):
                 with column:
                     render_detail_card(row)
-
-    ui.render_provenance_footer(
-        SOURCE_LABEL, TABLE_NAME, year_span(result) or ui.MISSING_VALUE, updated_at
-    )
 
 
 main()

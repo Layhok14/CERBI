@@ -241,12 +241,15 @@ Centralize a shared Plotly layout helper (e.g., `apply_cerbi_chart_theme(fig, ..
 
 ### 6.3 Labels, Axes, Legends & Tooltips
 
-- **Title & Subtitle:** Left-aligned title (`16px` SemiBold `#0F172A`) + subtitle (`12px` `#475569`) stating unit, grain, and period (e.g., *"New Business Registrations by Year — Count of firms (Flow), 2022–2024"*).
+- **Title & Subtitle:** Sentence-case title using `<What is measured> by <group>` (`15px`–`16px` SemiBold `#0F172A`, left-aligned) + subtitle (`12px` `#475569`) stating unit, grain, and period (e.g., *"New business registrations by year: count of firms (flow), 2022–2024"*). Avoid stacked parentheses or em-dashes in chart titles.
 - **Axes:**
-  - Always label axis units (`Enterprises`, `USD Millions`, `Registrations`).
-  - Start bar chart value axes at `0`.
+  - Always label **both** axes in sentence case using `Measure (unit)` (e.g., `New registrations (count)`, `Total enterprises (count)`, `Approved projects (count)`, `Investment (USD millions)`). Never leave an axis blank (`title=None`) or use bare labels like `"Rows"` or `"%"`.
+  - Keep clear spacing between axis titles and tick labels (`title_standoff=8` on x-axis, `title_standoff=10` on y-axis, `automargin=True`).
+  - Start bar chart value axes at `0` (`rangemode="tozero"`).
   - Use subtle horizontal gridlines (`#E2E8F0`, `1px`); disable vertical gridlines on bar charts.
   - Abbreviate large tick values (`10K`, `1.5M`) while showing exact comma-formatted figures in hover tooltips.
+  - Direct bar labels: show exact values outside bar ends (`<= 15` bars) with headroom (`1.15x`–`1.20x` on the value axis) so labels never clip; use dark ink (`#0F172A`) on light fills.
+  - Log-spaced axes: keep raw unit ticks and note `using log scale` in the chart title rather than stacking parentheses on the axis title.
 - **Legends:**
   - Place horizontal legends at the top-left below the subtitle (`orientation="h"`, `y=1.08`, `x=0`) to maximize plot width.
   - Omit the legend on single-series charts.

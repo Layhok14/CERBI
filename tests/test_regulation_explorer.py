@@ -129,7 +129,6 @@ def test_page_renders_bento_sections_links_and_provenance(
         "Law on Commercial Enterprises",
         "Comply with LCE 2005",
         "Source link unavailable",  # the Prakas row has no URL
-        "Source: Open Development Cambodia",
         "historical context only",
     ):
         assert expected in text, expected

@@ -331,15 +331,21 @@ def apply_cerbi_chart_theme(
     )
     fig.update_xaxes(
         title_text=x_title,
+        title_font={"size": 13, "color": COLORS["text_secondary"], "family": FONT_STACK},
+        title_standoff=8,
+        automargin=True,
         showgrid=False,
         linecolor=COLORS["border_strong"],
-        tickfont={"color": COLORS["text_muted"], "size": 11},
+        tickfont={"color": COLORS["text_secondary"], "size": 12},
     )
     fig.update_yaxes(
         title_text=y_title,
+        title_font={"size": 13, "color": COLORS["text_secondary"], "family": FONT_STACK},
+        title_standoff=10,
+        automargin=True,
         gridcolor=COLORS["border"],
         linecolor=COLORS["border_strong"],
-        tickfont={"color": COLORS["text_muted"], "size": 11},
+        tickfont={"color": COLORS["text_secondary"], "size": 12},
     )
     if provenance:
         # Pixel offset below the plot keeps the footer clear of ticks at any chart height.
@@ -755,14 +761,32 @@ _BENTO_CSS = f"""
   color: {COLORS["text_secondary"]};
 }}
 .cerbi-kpi-value {{
-  font-size: 26px;
-  line-height: 1.2;
+  font-size: clamp(18px, 1.55vw, 24px);
+  line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: {COLORS["text_primary"]};
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   margin-top: 4px;
+}}
+/* Hide Streamlit's inline "Press Enter to submit form" hint so it never overlaps inputs. */
+[data-testid="InputInstructions"] {{
+  display: none;
+}}
+/* Keep "View source on ODC" pinned to the bottom edge of equal-height regulation cards. */
+[class*="st-key-cerbi-card-reg-"] [data-testid="stVerticalBlock"],
+[class*="st-key-cerbi-card-spotlight"] [data-testid="stVerticalBlock"] {{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}}
+[class*="st-key-cerbi-card-reg-"]
+  [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]),
+[class*="st-key-cerbi-card-spotlight"]
+  [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]) {{
+  margin-top: auto;
+  padding-top: 8px;
 }}
 .cerbi-kpi-caption {{
   font-size: 12px;
@@ -1006,8 +1030,15 @@ _SHELL_CSS = f"""
 [data-testid="stSidebar"] {{
   background: {COLORS["bg_surface"]};
   border-right: 1px solid {COLORS["border"]};
+}}
+[data-testid="stSidebar"][aria-expanded="true"] {{
   min-width: 252px;
   max-width: 252px;
+}}
+[data-testid="stSidebar"][aria-expanded="false"] {{
+  min-width: 0;
+  max-width: 0;
+  border-right: none;
 }}
 [data-testid="stSidebar"] > div:first-child {{
   display: flex;
@@ -1117,7 +1148,7 @@ a.cerbi-nav-item:hover {{ background: {COLORS["bg_subtle"]}; color: {COLORS["tex
 .block-container {{
   padding-top: 3.5rem;
   padding-bottom: 2.5rem;
-  max-width: 1440px;
+  max-width: 100%;
 }}
 </style>
 """
