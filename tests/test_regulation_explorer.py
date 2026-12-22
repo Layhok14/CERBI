@@ -203,7 +203,8 @@ def test_shell_sidebar_and_top_bar(monkeypatch: pytest.MonkeyPatch, queries_modu
     assert 'aria-current="page"' in sidebar and "Regulation Explorer" in sidebar
     assert "Explorer" in sidebar and "Operations" in sidebar
     assert "stSidebarCollapseButton" in sidebar and "collapsedControl" in sidebar
-    assert sidebar.count('title="Coming soon"') >= 4  # pages not built yet are not dead links
+    assert 'href="/submit-activity"' in sidebar
+    assert sidebar.count('title="Coming soon"') == 3  # unbuilt pages are not dead links
     assert "cerbi-cta" not in sidebar  # no dark promo CTA for unbuilt features
     text = _text(at)
     assert "Official (ODC)" in text and "Compliance points" in text

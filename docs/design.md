@@ -335,6 +335,7 @@ Keep visual tokens and reusable widgets in `src/cerbi/ui/components.py` and impo
   - **Use Native Streamlit Widgets** for interactive controls, forms, tables, and operational states: `st.dataframe` (with `column_config`), `st.form`, `st.status`, `st.spinner`, `st.selectbox`, `st.multiselect`, `st.button`, `st.plotly_chart`, and `st.navigation`. Do not rebuild interactive inputs or tables in raw HTML.
   - **Use Controlled HTML Templates in `components.py`** only for compact, read-only presentation chrome where native widgets lack token-level layout control: `render_kpi_card`, `render_provenance_footer`, and `render_status_badge`. Always escape dynamic values (`html.escape`) before interpolating into HTML strings.
 - **Component Helpers:**
+  - `configure_page(page_title, layout="wide")`
   - `render_page_header(title, subtitle, source_badge=None)`
   - `render_kpi_card(label, value, unit, period, source_type, delta=None, status_flag="FINAL")`
   - `render_kpi_strip(items)`
@@ -342,8 +343,11 @@ Keep visual tokens and reusable widgets in `src/cerbi/ui/components.py` and impo
   - `render_card_header(title, subtitle="", tag=None, tone="info")`
   - `render_status_badge(label, tone="neutral")`
   - `render_provenance_footer(source, table, period, updated_at)`
+  - `render_db_error_banner(service="database", context=None, action=None)`
   - `render_empty_state(message, on_reset=None)`
+  - `render_province_filter(...)`, `render_sector_filter(...)`, `render_period_filter(...)`, `render_dimension_filter_bar(...)`
   - `apply_cerbi_chart_theme(fig, title, subtitle, x_title=None, y_title=None, height=380, provenance=None)`
+  - `add_regulatory_milestones(fig, regulations_df, ...)` and `render_plotly_chart(fig, ...)`
 - **Layer Boundary Reminder (`docs/rules.md` §1):** UI modules only format data returned by the query/service layer. Never import `requests`, `confluent-kafka`, or raw SQL strings inside `src/cerbi/ui/`.
 
 ### 9.3 New Page Checklist
