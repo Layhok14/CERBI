@@ -664,6 +664,13 @@ def render_history_card(history: pd.DataFrame, error: str | None, search: str) -
             st.caption("No runs match the search. Clear the search box to see every run.")
             return
         st.markdown(history_table_html(shown), unsafe_allow_html=True)
+        st.download_button(
+            "Download run history (CSV)",
+            data=shown.to_csv(index=False).encode("utf-8"),
+            file_name="cerbi_pipeline_run_history.csv",
+            mime="text/csv",
+            key="dm_download_history",
+        )
 
 
 # ---------------------------------------------------------------------------
