@@ -47,6 +47,7 @@ uv run --offline ruff check .
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
 | ETL validators | `uv run --offline pytest tests/test_etl_validators.py` | `src/cerbi/etl_pipeline/validators/` source contracts, rejected-row metrics |
 | ETL transform & load | `uv run --offline pytest tests/test_etl_transform_load.py` | `src/cerbi/etl_pipeline/transformers/`, `src/cerbi/etl_pipeline/loaders/`, output contracts against `sql/clickhouse/*.sql` |
+| ETL runner | `uv run --offline pytest tests/test_etl_runner.py` | `src/cerbi/etl_pipeline/runner.py` end-to-end orchestration, PostgreSQL `pipeline_run` audit logging, failure isolation, CLI |
 | CDC monitor | `uv run --offline pytest tests/test_cdc_monitor.py` | `src/cerbi/cdc/monitor.py` Debezium status, Kafka lag, idle/dead consumer state, warehouse metrics, offline fallbacks |
 | CDC consumer | `uv run --offline pytest tests/test_cdc_consume.py` | `src/cerbi/cdc/consume.py` Debezium envelope parsing, micro-batching, manual commits, graceful shutdown |
 
@@ -96,6 +97,12 @@ Load the saved official datasets (`data/seed/dataef/*.json`, `data/seed/regulati
 
 ```bash verify
 uv run --offline python -m cerbi.etl_pipeline.load_snapshots
+```
+
+Or run the full batch ETL orchestrator with PostgreSQL `application.pipeline_run` audit logging (supports `--snapshot`, individual dataset keys, or `--file path.csv`):
+
+```bash verify
+uv run --offline python -m cerbi.etl_pipeline.runner --snapshot
 ```
 
 ```bash
