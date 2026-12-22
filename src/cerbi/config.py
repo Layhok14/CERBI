@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     raw_data_dir: Path = Path("data/raw")
     seed_data_dir: Path = Path("data/seed")
 
+    # Admin portal sign-in (optional; set ADMIN_PASSWORD_HASH in `.env` to enable login)
+    admin_username: str = Field(default="admin", min_length=1)
+    admin_password_hash: str = Field(default="")
+    admin_password: str = Field(default="")
+
     @property
     def postgres_dsn(self) -> str:
         """Return a psycopg-compatible PostgreSQL connection URI."""

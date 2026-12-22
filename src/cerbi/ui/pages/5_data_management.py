@@ -26,6 +26,7 @@ from cerbi.config import DATASET_REGISTRY
 from cerbi.db import queries
 from cerbi.etl_pipeline import runner
 from cerbi.ui import admin_data as admin
+from cerbi.ui import auth
 from cerbi.ui import components as ui
 
 PAGE_TITLE = "Admin Data Management"
@@ -675,6 +676,9 @@ def main() -> None:
     ui.inject_bento_styles()
     st.markdown(PAGE_CSS, unsafe_allow_html=True)
 
+    if not auth.render_admin_login_gate():
+        return
+
     cdc_error: str | None = None
     try:
         snapshot = load_cdc_snapshot()
@@ -688,6 +692,7 @@ def main() -> None:
         footer=sidebar_footer(snapshot),
         brand_sub="Admin Operations",
     )
+    auth.render_admin_signout_button()
     search = render_topbar(snapshot)
 
     freshness = load_freshness()

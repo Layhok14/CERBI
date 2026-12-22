@@ -966,11 +966,20 @@ def discover_pages(pages_dir: Path = PAGES_DIR) -> list[tuple[PageSpec, Path]]:
 
 
 def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
-    """Build grouped sidebar navigation with live URLs for implemented pages and None otherwise."""
+    """Build grouped sidebar navigation with live URLs for implemented pages and None otherwise.
+
+    The first implemented page is Streamlit's default page, which is mounted at `/` rather than
+    `/<url_path>`.
+    """
     grouped: dict[str, list[NavItem]] = {}
+    default_assigned = False
     for spec in PAGE_SPECS:
         exists = (pages_dir / spec.filename).is_file()
-        url = f"/{spec.url_path}" if exists else None
+        if exists and not default_assigned:
+            url: str | None = "/"
+            default_assigned = True
+        else:
+            url = f"/{spec.url_path}" if exists else None
         grouped.setdefault(spec.group, []).append((spec.label, spec.icon, url))
     return tuple((heading, tuple(items)) for heading, items in grouped.items())
 
@@ -978,14 +987,8 @@ def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
 PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = build_nav_groups()
 # Admin shell: operations first, public pages listed below so admins can return to them.
 ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
-    (
-        "Operations",
-        (
-            ("Data Management", "database", "/admin"),
-            ("Pipeline Monitoring", "monitoring", None),
-        ),
-    ),
-    ("Public portal", (("Public Explorer", "arrow_back", "/overview"),)),
+    ("Operations", (("Data Management", "database", "/admin"),)),
+    ("Public portal", (("Public Explorer", "arrow_back", "/"),)),
 )
 
 PUBLIC_FOOTER: Final[str] = "Public Portal<br>Official regulatory data"

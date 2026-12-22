@@ -203,7 +203,7 @@ def test_shell_sidebar_and_top_bar(monkeypatch: pytest.MonkeyPatch, queries_modu
     assert 'aria-current="page"' in sidebar and "Regulation Explorer" in sidebar
     assert "Explorer" in sidebar and "Operations" in sidebar
     assert "stSidebarCollapseButton" in sidebar and "collapsedControl" in sidebar
-    assert 'href="/overview"' in sidebar
+    assert 'href="/"' in sidebar
     assert 'href="/business-explorer"' in sidebar
     assert 'href="/submit-activity"' in sidebar
     assert 'href="/admin"' in sidebar

@@ -308,7 +308,12 @@ def page(env: None, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def _run(at: AppTest | None = None) -> AppTest:
-    return (at or AppTest.from_file(str(PAGE), default_timeout=30)).run()
+    if at is None:
+        from cerbi.ui import auth
+
+        at = AppTest.from_file(str(PAGE), default_timeout=30)
+        at.session_state[auth.ADMIN_SESSION_KEY] = "admin"
+    return at.run()
 
 
 def _text(at: AppTest) -> str:
