@@ -57,7 +57,7 @@ Streamlit Dashboard (Overview, Explorers, & CDC Health Monitor) ◄────�
    * **Apache Kafka (KRaft mode)** buffers event streams without ZooKeeper overhead. It isolates Debezium from the consumer, holds events when one side is slower, and lets the replication slot keep advancing.
    * **Python CDC Consumer (`confluent-kafka` + `clickhouse-connect`)** polls the topics, batches messages, and inserts every event (`c`, `u`, `d`, `r`) with the full payload into ClickHouse `analytics.cdc_events`. It commits the Kafka offset only after ClickHouse accepts the insert; redelivered duplicates are removed by `ReplacingMergeTree` and `FINAL`.
 3. **Batch ETL Path (Python + Pandera → ClickHouse):**
-   * Admin triggers `cerbi.etl_pipeline.runner` from the Data Management page (or CLI).
+   * Admin triggers `cerbi.etl_pipeline.runner` from the CLI.
    * Raw JSON/CSV responses are saved unmodified to `data/raw/<dataset>/<timestamp>.{json|csv}`.
    * Pandera validates schema types, non-negative counts, and business keys before transformation, and the transformed output is validated again before loading conformed dimensions (`dim_geography`, `dim_period`, `dim_sector`, `dim_regulation`) and fact tables into ClickHouse. Dimension keys are checked against the `dim_*` tables seeded from `data/seed/`.
    * Each run writes one row to `application.pipeline_run`: inserted as `RUNNING`, updated per stage with `rows_extracted`, `rows_validated`, `rows_rejected`, `rows_loaded`, then closed as `SUCCESS`. On error the row is marked `FAILED` with `error_message`; counts of stages not reached stay `0`.
@@ -65,7 +65,7 @@ Streamlit Dashboard (Overview, Explorers, & CDC Health Monitor) ◄────�
    * DataEF blocks scripted requests (HTTP 403). Responses saved from a browser are kept in `data/seed/dataef/<dataset>.json` and loaded with `python -m cerbi.etl_pipeline.load_snapshots`.
 4. **Warehouse Serving & Health Monitoring (ClickHouse → Streamlit):**
    * **ClickHouse** serves both star-schema queries (`fact_*` joined to `dim_*`) and live client event rollups (`cdc_events`).
-   * The Admin Data Management page queries Kafka topic offsets and ClickHouse `cdc_events` counts to display live CDC pipeline health. Each stage (PostgreSQL, Debezium, Kafka, consumer, ClickHouse) is checked separately on page render. Consumer status (`src/cerbi/cdc/monitor.py`) uses consumer-group lag (log-end offset minus committed offset) paired with the newest `cdc_events.ingested_at` to tell idle from dead.
+   * `src/cerbi/cdc/monitor.py` queries Kafka topic offsets and ClickHouse `cdc_events` counts to report live CDC pipeline health. Each stage (PostgreSQL, Debezium, Kafka, consumer, ClickHouse) is checked separately on each run. Consumer status uses consumer-group lag (log-end offset minus committed offset) paired with the newest `cdc_events.ingested_at` to tell idle from dead.
 
 ---
 

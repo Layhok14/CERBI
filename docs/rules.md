@@ -27,7 +27,7 @@ These standards govern our 4-person engineering team across the batch ETL pipeli
 * **Fail-Loud Batch Validation:** Enforce Pandera contracts before loading ClickHouse. Reject malformed schemas or negative counts with clear error logs; preserve `NULL` with SDMX status flags (`FINAL`, `PROVISIONAL`, `SUPPRESSED`, `MISSING`)—never coerce missing values to `0`.
 * **Idempotent Batch Loads:** Use ClickHouse `ReplacingMergeTree(updated_at)` (`ingested_at` for `cdc_events`) with deterministic business keys on `dim_*` and `fact_*` tables so re-running an extract never inflates counts.
 * **Micro-Batched CDC Inserts:** Configure the Python Kafka consumer to flush micro-batches (e.g., every 100–500 messages or 1–2 seconds) into ClickHouse rather than 1-row-per-insert calls, preventing `MergeTree` part fragmentation.
-* **Observability:** Log batch runs in `application.pipeline_run` and expose Kafka consumer status and ClickHouse `cdc_events` row counts on the Admin Data Management page.
+* **Observability:** Log batch runs in `application.pipeline_run` and expose Kafka consumer status and ClickHouse `cdc_events` row counts through `src/cerbi/cdc/monitor.py`.
 
 ---
 
@@ -42,7 +42,7 @@ These standards govern our 4-person engineering team across the batch ETL pipeli
 ---
 
 ## 5. Security & Access Control
-* **Secrets & TLS:** Store credentials, Kafka SASL/TLS settings, and database URLs in git-ignored `.env` files and local certificates (`security/certs/`). Never commit secrets.
+* **Secrets & TLS:** Store database passwords and CDC connection settings in git-ignored `.env` files (see `.env.example`). Never commit secrets.
 * **Parameterized Queries & Input Validation:** Validate all client submissions and CSV uploads with Pydantic/Pandera. Use bound query parameters (`%(param)s`) in all PostgreSQL and `clickhouse-connect` queries—never string interpolation.
 * **Restricted Admin Actions:** Isolate Data Management controls from public Explorer views and never expose raw SQL execution or shell commands in the UI.
 
