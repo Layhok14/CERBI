@@ -671,7 +671,7 @@ def render_history_card(history: pd.DataFrame, error: str | None, search: str) -
 
 
 def main() -> None:
-    st.set_page_config(page_title="Data Management | CERBI", layout="wide")
+    ui.configure_page("Data Management | CERBI", layout="wide")
     ui.inject_bento_styles()
     st.markdown(PAGE_CSS, unsafe_allow_html=True)
 

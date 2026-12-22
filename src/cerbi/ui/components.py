@@ -136,12 +136,13 @@ def format_number(
 def configure_page(
     page_title: str,
     *,
+    page_icon: str | None = None,
     layout: Literal["centered", "wide"] = "wide",
 ) -> None:
     """Configure page title and layout once per run (safe in standalone or `main.py` mode)."""
     if st.session_state.get("_cerbi_multipage"):
         return
-    st.set_page_config(page_title=page_title, layout=layout)
+    st.set_page_config(page_title=page_title, page_icon=page_icon, layout=layout)
 
 
 # ---------------------------------------------------------------------------
@@ -980,11 +981,11 @@ ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
     (
         "Operations",
         (
-            ("Data Management", "database", None),
+            ("Data Management", "database", "/admin"),
             ("Pipeline Monitoring", "monitoring", None),
         ),
     ),
-    ("Public portal", (("Public Explorer", "arrow_back", None),)),
+    ("Public portal", (("Public Explorer", "arrow_back", "/overview"),)),
 )
 
 PUBLIC_FOOTER: Final[str] = "Public Portal<br>Official regulatory data"
@@ -1138,11 +1139,15 @@ def render_sidebar_shell(
     nav: tuple[NavItem, ...] | None = None,
     *,
     groups: tuple[NavGroup, ...] | None = None,
-    footer_lines: tuple[str, ...] = ("Public Portal", "Official & live CDC data"),
+    footer: str | None = None,
+    footer_lines: tuple[str, ...] | None = None,
+    brand_sub: str = "Cambodia Explorer",
 ) -> None:
     """Render the CERBI white sidebar with brand, grouped navigation, and footer.
 
     Pages without a file yet are shown muted with a quiet `Soon` label instead of dead links.
+    `footer` is trusted, page-defined HTML (use `PUBLIC_FOOTER` or `ADMIN_FOOTER`);
+    `footer_lines` is escaped and joined with `<br>`.
     """
     resolved_groups = build_nav_groups() if groups is None else groups
     sections = [("Navigation", nav)] if nav is not None else list(resolved_groups)
@@ -1154,7 +1159,12 @@ def render_sidebar_shell(
         + "</nav></div>"
         for heading, items in sections
     )
-    footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
+    if footer is not None:
+        footer_html = footer
+    elif footer_lines is not None:
+        footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
+    else:
+        footer_html = PUBLIC_FOOTER
     st.sidebar.markdown(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
@@ -1290,8 +1300,3 @@ def render_page_intro(title: str, description: str) -> None:
 def render_error_banner(message: str) -> None:
     """Render a user-safe error/info banner (no raw exception details)."""
     st.info(message)
-
-
-def render_plotly_chart(fig: Any, *, key: str | None = None) -> None:
-    """Render a Plotly chart with shared config."""
-    st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG, key=key)

@@ -20,3 +20,4 @@ data/raw/*
 # OS & Editor Artifacts
 .DS_Store
 Thumbs.db
+docs/*.pdf

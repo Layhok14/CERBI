@@ -446,7 +446,7 @@ def _render_detail_table(
 
 def main() -> None:
     """Render the Business & Sector Explorer page."""
-    st.set_page_config(page_title=PAGE_TITLE, page_icon=":bar_chart:", layout="wide")
+    ui.configure_page(PAGE_TITLE, page_icon=":bar_chart:", layout="wide")
     ui.inject_bento_styles()
     ui.render_sidebar_shell(active="Business Explorer")
     ui.render_topbar_title(

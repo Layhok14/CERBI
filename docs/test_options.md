@@ -236,7 +236,7 @@ Check:
 - On **Submit Activity**, submitting without selecting a province shows a validation error without writing to PostgreSQL.
 - Submitting a valid report inserts into PostgreSQL `application.client_submission` (`source_channel = 'web_ui'`), displays the returned `submission_id`, and updates the **Live CDC Propagation** card to **Delivered to ClickHouse** with latency once `cerbi.cdc.consume` flushes the event to `analytics.cdc_events`.
 - The **Recent Live Client Submissions** table lists the new event after clicking **Refresh feed**.
-## 9. Admin Data Management Page (Live Postgres + ClickHouse)
+## 10. Admin Data Management Page (Live Postgres + ClickHouse)
 
 Requires migrations and seeds (section 3). Kafka and Debezium are optional: without them the CDC card shows those stages as **Offline** and the page still works.
 
@@ -260,5 +260,4 @@ Check (layout follows the admin Stitch export, adapted to design.md §10):
 
 Update this file with test commands once these stubs are implemented:
 
-- Streamlit UI pages other than Regulation Explorer and Data Management (`src/cerbi/ui/pages/`) and the multipage entry point
 - Admin sign-in: the Data Management page is a separate page but has no authentication yet
