@@ -12,7 +12,6 @@ from cerbi.db import queries
 from cerbi.ui import components as ui
 
 PAGE_TITLE = "CERBI Business Explorer"
-SOURCE_BATCH = "Source: DataEF official batch loads (ClickHouse analytics)."
 
 
 _safe_call = ui.safe_call
@@ -131,11 +130,6 @@ def _sync_filter_event(
 
 def _render_filters() -> dict[str, Any]:
     st.subheader("Filters")
-    st.caption(
-        "Options are derived from conformed fact data joined to dimensions "
-        "(`dim_geography`, `dim_sector`, `dim_period`). "
-        "Changing a filter updates charts and the detail table (best-effort telemetry logged)."
-    )
     bounds = _load_filter_bounds()
     years = bounds["years"]
     provinces = bounds["provinces"]
@@ -147,7 +141,7 @@ def _render_filters() -> dict[str, Any]:
         "Year / period",
         options=year_options,
         index=0,
-        help="Applies to all views (dim_period year).",
+        help="Filter by reporting year.",
     )
 
     province_options = ["All provinces"] + list(provinces.keys())
@@ -160,7 +154,7 @@ def _render_filters() -> dict[str, Any]:
         ),
         disabled=not provinces,
         help=(
-            "Applies to provincial enterprise stock (dim_geography). "
+            "Applies to provincial enterprise stock. "
             "Disabled when no province data is available."
         ),
     )
@@ -175,7 +169,7 @@ def _render_filters() -> dict[str, Any]:
         ),
         disabled=not sectors,
         help=(
-            "Applies to sector enterprise and FDI views (dim_sector). "
+            "Applies to sector enterprise and FDI views. "
             "Disabled when no sector data is available."
         ),
     )
@@ -185,15 +179,8 @@ def _render_filters() -> dict[str, Any]:
     sector_code = None if selected_sector == "All sectors" else selected_sector
 
     _sync_filter_event(year, province_code, sector_code)
-    warning = st.session_state.get("explorer_event_warning")
-    if warning:
-        st.caption("Note: filter interaction was not recorded. Data views are still available.")
 
-    st.caption(
-        f"Active filters: year={selected_year}; province={selected_province}; "
-        f"sector={selected_sector}. All views/tables refresh together; "
-        "each view uses the filter dimensions it supports."
-    )
+    st.caption(f"Showing {selected_year}, {selected_province}, {selected_sector}.")
 
     return {"year": year, "province_code": province_code, "sector_code": sector_code}
 
@@ -225,12 +212,7 @@ def _render_csv_download(df: pd.DataFrame, *, filename: str, label: str) -> None
 
 
 def _render_province_view(year: int | None, province_code: str | None) -> pd.DataFrame:
-    st.subheader("Provincial enterprise distribution")
-    st.caption(
-        "Applies current year + province filters. "
-        "Sector is not applicable to this provincial stock dataset (separate grain). "
-        "Table rows below are filtered to the same selection."
-    )
+    st.subheader("Enterprise stock by province")
     df, err = ui.safe_call(
         "Enterprise stock unavailable",
         queries.get_enterprise_stock_by_province,
@@ -268,33 +250,30 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
         title = "Registered enterprises by province"
     chart_df = chart_df.sort_values("total_enterprises", ascending=True).tail(15)
 
+    max_val = float(chart_df["total_enterprises"].max()) if not chart_df.empty else 0.0
     fig = px.bar(
         chart_df,
         x="total_enterprises",
         y=name_col,
         orientation="h",
+        color_discrete_sequence=[ui.CHART_PALETTE[0]],
         labels={name_col: "Province", "total_enterprises": "Total enterprises (count)"},
+    )
+    fig.update_traces(texttemplate="%{x:,.0f}", textposition="outside", cliponaxis=False)
+    fig.update_xaxes(rangemode="tozero", range=[0, max_val * 1.18] if max_val > 0 else None)
+    ui.apply_cerbi_chart_theme(
+        fig,
         title=title,
+        x_title="Total enterprises (count)",
+        y_title="Province",
+        height=440,
     )
-    fig.update_layout(margin=dict(l=10, r=10, t=50, b=10), height=420)
-    st.plotly_chart(fig, use_container_width=True, config=ui.PLOTLY_CONFIG)
-    updated = ui.last_updated_text(plot_df)
-    ui.provenance_caption(
-        "Stock metric (registered enterprises). Unit: enterprises.",
-        f"Period: {period_label}.",
-        SOURCE_BATCH,
-        f"Last updated: {updated}." if updated else None,
-    )
+    ui.render_plotly_chart(fig, key="explorer_province_bar")
     return df
 
 
 def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
     st.subheader("NSSF sector breakdown")
-    st.caption(
-        "Applies current year + sector filters. "
-        "Province is not applicable to this national sector dataset (separate grain). "
-        "Table rows below are filtered to the same selection."
-    )
     df, err = ui.safe_call(
         "Sector enterprises unavailable",
         queries.get_sector_enterprises,
@@ -323,27 +302,25 @@ def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFra
         plot_df,
         names=name_col,
         values="registered_enterprises",
-        title="Registered enterprises by NSSF sector",
+        color_discrete_sequence=list(ui.CHART_PALETTE),
         hole=0.35,
     )
-    fig.update_layout(margin=dict(l=10, r=10, t=50, b=10), height=420)
-    st.plotly_chart(fig, use_container_width=True, config=ui.PLOTLY_CONFIG)
-    updated = ui.last_updated_text(plot_df)
-    ui.provenance_caption(
-        "Sector stock metric (NSSF registered enterprises). Unit: enterprises.",
-        SOURCE_BATCH,
-        f"Last updated: {updated}." if updated else None,
+    fig.update_traces(textposition="inside", textinfo="percent+label")
+    ui.apply_cerbi_chart_theme(
+        fig,
+        title="Registered enterprises by NSSF sector",
+        height=440,
     )
+    fig.update_layout(
+        margin={"l": 16, "r": 180, "t": 68, "b": 48},
+        legend={"orientation": "v", "x": 1.02, "y": 0.5, "xanchor": "left", "yanchor": "middle"},
+    )
+    ui.render_plotly_chart(fig, key="explorer_sector_pie")
     return df
 
 
 def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
     st.subheader("Approved FDI projects")
-    st.caption(
-        "Applies current year + sector filters. "
-        "Province is not applicable to this national FDI dataset (separate grain). "
-        "Table rows below are filtered to the same selection."
-    )
     df, err = ui.safe_call(
         "FDI projects unavailable",
         queries.get_fdi_projects,
@@ -363,25 +340,44 @@ def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
         plot_df["investment_usd_millions"] = pd.to_numeric(
             plot_df["investment_usd_millions"], errors="coerce"
         )
+    else:
+        plot_df["investment_usd_millions"] = pd.Series(dtype="float64")
     name_col = "sector_name_en" if "sector_name_en" in plot_df.columns else "sector_code"
     plot_df[name_col] = plot_df[name_col].fillna(plot_df.get("sector_code", "Unknown"))
-    plot_df = plot_df.sort_values("approved_projects", ascending=False)
 
+    if plot_df["approved_projects"].notna().any():
+        y_col = "approved_projects"
+        y_label = "Approved projects (count)"
+        title = "Approved FDI projects by sector"
+        text_template = "%{y:,.0f}"
+    elif plot_df["investment_usd_millions"].notna().any():
+        y_col = "investment_usd_millions"
+        y_label = "Investment (USD millions)"
+        title = "Approved FDI value by sector"
+        text_template = "$%{y:,.1f}M"
+    else:
+        st.info("FDI records are present but missing plottable project or investment values.")
+        return df
+
+    plot_df = plot_df.dropna(subset=[y_col]).sort_values(y_col, ascending=False)
+    max_val = float(plot_df[y_col].max()) if not plot_df.empty else 0.0
     fig = px.bar(
         plot_df,
         x=name_col,
-        y="approved_projects",
-        labels={name_col: "Sector", "approved_projects": "Approved projects"},
-        title="Approved FDI projects by sector",
+        y=y_col,
+        color_discrete_sequence=[ui.CHART_PALETTE[0]],
+        labels={name_col: "Sector", y_col: y_label},
     )
-    fig.update_layout(margin=dict(l=10, r=10, t=50, b=10), height=420)
-    st.plotly_chart(fig, use_container_width=True, config=ui.PLOTLY_CONFIG)
-    updated = ui.last_updated_text(plot_df)
-    ui.provenance_caption(
-        "FDI flow metric (approved projects). Unit: projects; investment in USD millions.",
-        SOURCE_BATCH,
-        f"Last updated: {updated}." if updated else None,
+    fig.update_traces(texttemplate=text_template, textposition="outside", cliponaxis=False)
+    fig.update_yaxes(rangemode="tozero", range=[0, max_val * 1.18] if max_val > 0 else None)
+    ui.apply_cerbi_chart_theme(
+        fig,
+        title=title,
+        x_title="Sector",
+        y_title=y_label,
+        height=440,
     )
+    ui.render_plotly_chart(fig, key="explorer_fdi_bar")
     return df
 
 
@@ -438,22 +434,17 @@ def _render_detail_table(
         filename="cerbi_business_explorer_filtered.csv",
         label="Download filtered results (CSV)",
     )
-    ui.provenance_caption(
-        "Export includes the filtered rows currently shown across the explorer views.",
-        SOURCE_BATCH,
-    )
 
 
 def main() -> None:
     """Render the Business & Sector Explorer page."""
-    st.set_page_config(page_title=PAGE_TITLE, page_icon=":bar_chart:", layout="wide")
+    ui.configure_page(PAGE_TITLE, page_icon=":bar_chart:", layout="wide")
     ui.inject_bento_styles()
     ui.render_sidebar_shell(active="Business Explorer")
     ui.render_topbar_title(
         "Business & Sector Explorer",
         "Explore provincial enterprise counts, NSSF sectoral breakdowns, and approved FDI "
-        "projects. Use filters to drill down; results come from official DataEF batch loads.",
-        badge="Official (DataEF)",
+        "projects.",
     )
 
     filters = _render_filters()

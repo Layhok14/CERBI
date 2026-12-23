@@ -9,6 +9,7 @@ never causal evidence (docs/pipeline.md §5, docs/rules.md §6).
 from __future__ import annotations
 
 import datetime as dt
+import html
 from collections.abc import Iterable
 from typing import Any
 
@@ -267,10 +268,8 @@ def build_timeline_figure(df: pd.DataFrame, updated_at: str) -> tuple[go.Figure,
     ui.apply_cerbi_chart_theme(
         fig,
         title="Regulatory Timeline",
-        subtitle="Promulgation and effective dates (reference timeline)",
         x_title="Date",
         height=timeline_height(len(labels)),
-        provenance=timeline_provenance(updated_at),
     )
     return fig, undated
 
@@ -338,23 +337,19 @@ def render_header() -> None:
     ui.render_topbar_title(
         "Regulation Explorer",
         "Key Cambodian commercial and investment laws",
-        badge="Official (ODC)",
     )
 
 
 def render_kpi_overview(result: pd.DataFrame, total: int) -> None:
-    """Full-width segmented KPI strip (Path dashboard reference, no mid-year wrapping)."""
-    types = result["regulation_type"].map(format_text)
-    type_count = int(types[types != ui.MISSING_TEXT].nunique())
+    """Full-width segmented KPI strip (2 lines per cell: label and value)."""
     topics = result["category"].map(format_text)
     points = sum(len(highlight_items(v)) for v in result["compliance_highlights"])
-    span_caption = f"{type_count} type(s)" if type_count else "effective span"
     ui.render_kpi_strip(
         [
-            ("Matching regulations", f"{len(result)} of {total}", "in current selection"),
-            ("Topics covered", int(topics[topics != ui.MISSING_TEXT].nunique()), "category tags"),
-            ("Effective years", year_span(result), span_caption),
-            ("Compliance points", points, "key obligations"),
+            ("Matching regulations", f"{len(result)} of {total}", ""),
+            ("Topics covered", int(topics[topics != ui.MISSING_TEXT].nunique()), ""),
+            ("Effective years", year_span(result), ""),
+            ("Compliance points", points, ""),
         ]
     )
 
@@ -391,10 +386,8 @@ def render_filter_card(df: pd.DataFrame, filters: RegulationFilters) -> None:
 
 
 def render_overview_row(result: pd.DataFrame) -> None:
-    topic_col, spotlight_col = st.columns([5, 7])
-    latest = latest_in_effect(result)
     counts = topic_counts(result)
-    with topic_col, ui.bento_card("topics", height="stretch"):
+    with ui.bento_card("topics"):
         if len(counts) >= 2:
             ui.render_plotly_chart(
                 build_topic_figure(result),
@@ -402,46 +395,11 @@ def render_overview_row(result: pd.DataFrame) -> None:
                 hide_modebar=True,
             )
         else:
-            ui.render_card_header("Regulations by topic", "Category tags in the current selection")
+            ui.render_card_header("Regulations by topic")
             if len(counts) == 1:
                 st.markdown(f"**{counts.index[0]}** ({int(counts.iloc[0])} regulation(s))")
             else:
                 st.caption("No category tags recorded for the current selection.")
-
-    with spotlight_col, ui.bento_card("spotlight", height="stretch"):
-        if latest is None:
-            ui.render_card_header("Latest regulation in effect")
-            st.caption("No effective dates recorded for the current selection.")
-            return
-        meta_parts = [
-            part
-            for part in (
-                format_text(latest.get("regulation_type")),
-                format_text(latest.get("document_ref")),
-            )
-            if part != ui.MISSING_TEXT
-        ]
-        category = format_text(latest.get("category"))
-        ui.render_card_header(
-            "Latest regulation in effect",
-            " | ".join(meta_parts),
-            tag=category if category != ui.MISSING_TEXT else None,
-            tone="neutral",
-        )
-        st.markdown(f"### {ui.escape_markdown(format_text(latest.get('title')))}")
-        st.caption(
-            f"Promulgated: {format_date(latest.get('promulgated_date'))} | "
-            f"Effective: {format_date(latest.get('effective_date'))}"
-        )
-        summary = format_text(latest.get("summary"))
-        if summary != ui.MISSING_TEXT:
-            st.markdown(ui.escape_markdown(summary))
-        items = highlight_items(latest.get("compliance_highlights"))[:2]
-        if items:
-            st.markdown("\n".join(f"- {ui.escape_markdown(item)}" for item in items))
-        url = latest.get("source_url")
-        if is_web_url(url):
-            st.link_button("View on ODC", str(url).strip(), type="secondary")
 
 
 def render_detail_card(row: pd.Series) -> None:
@@ -468,10 +426,13 @@ def render_detail_card(row: pd.Series) -> None:
         ]
         present = [(label, value) for label, value in fields if value != ui.MISSING_TEXT]
         if present:
-            meta_cols = st.columns(min(len(present), 2))
-            for idx, (label, value) in enumerate(present):
-                with meta_cols[idx % len(meta_cols)]:
-                    st.caption(f"{label}: **{value}**")
+            tags_html = "".join(
+                f'<span class="cerbi-meta-tag">'
+                f'<span class="cerbi-meta-key">{html.escape(label)}:</span> '
+                f"{html.escape(value)}</span>"
+                for label, value in present
+            )
+            st.markdown(f'<div class="cerbi-meta-row">{tags_html}</div>', unsafe_allow_html=True)
 
         summary = format_text(row.get("summary"))
         if summary != ui.MISSING_TEXT:
@@ -561,10 +522,6 @@ def main() -> None:
             for column, row in zip(cols, pair, strict=False):
                 with column:
                     render_detail_card(row)
-
-    ui.render_provenance_footer(
-        SOURCE_LABEL, TABLE_NAME, year_span(result) or ui.MISSING_VALUE, updated_at
-    )
 
 
 main()

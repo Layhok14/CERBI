@@ -26,6 +26,7 @@ from cerbi.config import DATASET_REGISTRY
 from cerbi.db import queries
 from cerbi.etl_pipeline import runner
 from cerbi.ui import admin_data as admin
+from cerbi.ui import auth
 from cerbi.ui import components as ui
 
 PAGE_TITLE = "Admin Data Management"
@@ -56,8 +57,8 @@ PAGE_CSS = f"""
 .cerbi-health-cell + .cerbi-health-cell {{ padding-left:14px;
   border-left:1px solid {ui.COLORS["border"]}; }}
 .cerbi-health-label {{ font-size:12px; color:{ui.COLORS["text_muted"]}; margin:8px 0 2px; }}
-.cerbi-health-value {{ font-size:20px; font-weight:700; color:{ui.COLORS["text_primary"]};
-  white-space:nowrap; }}
+.cerbi-health-value {{ font-size:clamp(18px, 1.4vw, 22px); font-weight:700;
+  color:{ui.COLORS["text_primary"]}; overflow-wrap:anywhere; }}
 .cerbi-health-caption {{ font-size:12px; color:{ui.COLORS["text_secondary"]}; margin-top:2px;
   overflow-wrap:anywhere; }}
 .cerbi-src-head, .cerbi-src-row {{ font-size:13px; }}
@@ -87,7 +88,7 @@ PAGE_CSS = f"""
 .cerbi-src-sep {{ border-top:1px solid {ui.COLORS["border"]}; margin:2px 0; }}
 .cerbi-topbar-meta {{ display:flex; gap:10px; justify-content:flex-end; align-items:center;
   font-family:{ui.MONO_STACK}; font-size:12px; color:{ui.COLORS["text_muted"]};
-  padding-top:14px; }}
+  white-space:nowrap; padding-top:14px; }}
 @media (max-width: 900px) {{
   .cerbi-health {{ grid-template-columns:repeat(2, minmax(0, 1fr)); }}
   .cerbi-health-cell:nth-child(3) {{ padding-left:0; border-left:none; }}
@@ -227,8 +228,7 @@ def render_topbar(snapshot: Any) -> str:
     with left:
         st.markdown(
             f'<div class="cerbi-admin-title" role="heading" aria-level="1">'
-            f"{html.escape(PAGE_TITLE)}</div>"
-            '<div class="cerbi-page-sub">Batch ETL, CSV uploads, and CDC health</div>',
+            f"{html.escape(PAGE_TITLE)}</div>",
             unsafe_allow_html=True,
         )
     with middle:
@@ -243,8 +243,7 @@ def render_topbar(snapshot: Any) -> str:
             None if snapshot is None else snapshot.checked_at, ui.MISSING_TEXT
         )
         st.markdown(
-            f'<div class="cerbi-topbar-meta"><span>{html.escape(checked)}</span>'
-            f"{ui.status_badge_html('Admin', 'info', show_icon=False)}</div>",
+            f'<div class="cerbi-topbar-meta"><span>{html.escape(checked)}</span></div>',
             unsafe_allow_html=True,
         )
     return search or ""
@@ -480,8 +479,6 @@ def render_upload_card() -> None:
         ui.render_card_header(
             "CSV upload and validation",
             "Checked against the Pandera contracts; nothing loads until it passes",
-            tag="Pandera",
-            tone="info",
         )
         key = st.selectbox(
             "Curated dataset",
@@ -663,6 +660,13 @@ def render_history_card(history: pd.DataFrame, error: str | None, search: str) -
             st.caption("No runs match the search. Clear the search box to see every run.")
             return
         st.markdown(history_table_html(shown), unsafe_allow_html=True)
+        st.download_button(
+            "Download run history (CSV)",
+            data=shown.to_csv(index=False).encode("utf-8"),
+            file_name="cerbi_pipeline_run_history.csv",
+            mime="text/csv",
+            key="dm_download_history",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -671,9 +675,12 @@ def render_history_card(history: pd.DataFrame, error: str | None, search: str) -
 
 
 def main() -> None:
-    st.set_page_config(page_title="Data Management | CERBI", layout="wide")
+    ui.configure_page("Data Management | CERBI", layout="wide")
     ui.inject_bento_styles()
     st.markdown(PAGE_CSS, unsafe_allow_html=True)
+
+    if not auth.render_admin_login_gate():
+        return
 
     cdc_error: str | None = None
     try:
@@ -685,9 +692,10 @@ def main() -> None:
     ui.render_sidebar_shell(
         active=NAV_ACTIVE,
         groups=ui.ADMIN_NAV_GROUPS,
-        footer=sidebar_footer(snapshot),
+        footer="",
         brand_sub="Admin Operations",
     )
+    auth.render_admin_signout_button()
     search = render_topbar(snapshot)
 
     freshness = load_freshness()
@@ -699,15 +707,12 @@ def main() -> None:
         history_error = f"{admin.short_error(exc)}. Check that PostgreSQL is running."
 
     use_snapshot = (st.session_state.get("dm_run_mode") or MODE_SNAPSHOT) == MODE_SNAPSHOT
-    top_left, top_right = st.columns([7, 5])
-    with top_left:
-        render_health_card(freshness, history, snapshot, cdc_error, use_snapshot)
-    with top_right:
-        render_throughput_card(snapshot)
+    render_health_card(freshness, history, snapshot, cdc_error, use_snapshot)
+    render_sources_card(freshness, history, search)
 
-    mid_left, mid_right = st.columns([7, 5])
+    mid_left, mid_right = st.columns([6, 6])
     with mid_left:
-        render_sources_card(freshness, history, search)
+        render_throughput_card(snapshot)
     with mid_right:
         render_upload_card()
 

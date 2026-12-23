@@ -104,8 +104,6 @@ def render_header() -> None:
     ui.render_topbar_title(
         "Submit Business Activity",
         "Report provincial business activity, registration updates, or regulatory feedback",
-        badge="Live (CDC)",
-        tone="live",
     )
 
 
@@ -113,21 +111,24 @@ def render_kpi_overview(summary_df: pd.DataFrame | None) -> str:
     if summary_df is None:
         ui.render_kpi_strip(
             [
-                ("Client submissions (CDC)", ui.MISSING_VALUE, "ClickHouse unavailable"),
-                ("Total CDC events", ui.MISSING_VALUE, "all published tables"),
-                ("Latest CDC ingest", ui.MISSING_TEXT, "analytics.cdc_events"),
-                ("Write target", "PostgreSQL", "application.client_submission"),
+                ("Submitted reports", ui.MISSING_VALUE, ""),
+                ("Total activity updates", ui.MISSING_VALUE, ""),
+                ("Latest update", ui.MISSING_TEXT, ""),
             ]
         )
         return ui.MISSING_TEXT
 
     sub_events, total_events, latest_ingest = extract_cdc_kpis(summary_df)
+    compact_ingest = (
+        latest_ingest.removesuffix(" UTC")[:16]
+        if latest_ingest and latest_ingest != ui.MISSING_TEXT
+        else ui.MISSING_TEXT
+    )
     ui.render_kpi_strip(
         [
-            ("Client submissions (CDC)", sub_events, "client_submission stream"),
-            ("Total CDC events", total_events, "analytics.cdc_events"),
-            ("Latest CDC ingest", latest_ingest, "UTC warehouse timestamp"),
-            ("Write target", "PostgreSQL", "application.client_submission"),
+            ("Submitted reports", sub_events, ""),
+            ("Total activity updates", total_events, ""),
+            ("Latest update", compact_ingest, ""),
         ]
     )
     return latest_ingest
@@ -151,9 +152,7 @@ def render_submission_form(
     with ui.bento_card("submit-form"):
         ui.render_card_header(
             "Activity Report Form",
-            "Validated with Pydantic and written to PostgreSQL OLTP",
-            tag="Live (CDC)",
-            tone="live",
+            "Required fields marked with *",
         )
         st.info(DATA_MINIMIZATION_NOTICE)
 
@@ -165,7 +164,7 @@ def render_submission_form(
                 index=None,
                 placeholder="Select a Cambodian province...",
                 key="sub_province",
-                help="Required. Conformed ISO 3166-2:KH province code from dim_geography.",
+                help="Required. Select a Cambodian province or capital.",
             )
             type_col, period_col = st.columns(2)
             with type_col:
@@ -206,7 +205,7 @@ def render_submission_form(
                     max_value=MAX_BUSINESS_COUNT,
                     value=None,
                     step=1,
-                    placeholder="Leave blank if not applicable",
+                    placeholder="Optional",
                     key="sub_count",
                     help=(
                         "Optional non-negative count of businesses covered by this report. "
@@ -217,10 +216,7 @@ def render_submission_form(
             notes = st.text_area(
                 "Notes (optional)",
                 max_chars=MAX_NOTES_LENGTH,
-                placeholder=(
-                    "Summary of business activity, expansion, or regulatory feedback "
-                    "(business attributes only, no personal data)."
-                ),
+                placeholder="Activity summary or regulatory feedback (no personal data).",
                 key="sub_notes",
             )
 
@@ -276,26 +272,18 @@ def render_submission_form(
             "business_count": created.get("business_count", model.business_count),
             "created_at": created.get("created_at") or datetime.now(UTC),
         }
-        st.success(
-            f"Report saved to PostgreSQL (submission ID: `{submission_id or ui.MISSING_TEXT}`). "
-            "Debezium streams committed rows to Kafka and ClickHouse."
-        )
+        st.success(f"Report saved (ID: `{submission_id or ui.MISSING_TEXT}`).")
 
 
 def render_cdc_tracker() -> None:
     last: dict[str, Any] | None = st.session_state.get("last_submission")
     with ui.bento_card("cdc-tracker"):
         ui.render_card_header(
-            "Live CDC Propagation",
-            "PostgreSQL WAL -> Debezium -> Kafka -> ClickHouse",
-            tag="Live (CDC)",
-            tone="live",
+            "Submission Status",
+            "Delivery status",
         )
         if not last or not last.get("submission_id"):
-            st.caption(
-                "Submit an activity report on the left to verify end-to-end delivery from "
-                "`application.client_submission` into `analytics.cdc_events`."
-            )
+            st.caption("Submit a report to track delivery into ClickHouse.")
             return
 
         submission_id = str(last["submission_id"])
@@ -353,21 +341,18 @@ def render_recent_cdc_feed(
 ) -> None:
     with ui.bento_card("cdc-feed"):
         ui.render_card_header(
-            "Recent Live Client Submissions",
-            f"Latest {CDC_FEED_LIMIT} client_submission events in ClickHouse",
-            tag="Live (CDC)",
-            tone="live",
+            "Recent Submissions",
+            f"Latest {CDC_FEED_LIMIT} submitted activity reports",
         )
         if feed_df is None:
             ui.render_db_error_banner(
-                "ClickHouse",
-                context="Live CDC event feed is unavailable right now.",
-                action="Check that ClickHouse is running, then click Refresh feed.",
+                "data service",
+                context="Recent submissions are unavailable right now.",
+                action="Try again in a moment by clicking Refresh.",
             )
         elif feed_df.empty:
             ui.render_empty_state(
-                "No live client submissions have arrived in ClickHouse yet. "
-                "Submit a report to test the CDC pipeline."
+                "No business activity reports have been submitted yet."
             )
         else:
             table_df = build_cdc_feed_table(feed_df, province_labels=province_labels)
@@ -389,10 +374,10 @@ def render_recent_cdc_feed(
                 },
             )
         st.button(
-            "Refresh feed",
+            "Refresh",
             key="sub_refresh_feed",
             type="secondary",
-            help="Reload recent client_submission CDC events from ClickHouse.",
+            help="Reload recent activity submissions.",
         )
 
 
@@ -433,23 +418,14 @@ def main() -> None:
     except Exception:
         cdc_summary, cdc_feed = None, None
 
-    latest_ingest = render_kpi_overview(cdc_summary)
+    render_kpi_overview(cdc_summary)
     province_labels = dict(ui.build_province_options(geo_df))
 
-    form_col, status_col = st.columns([7, 5])
-    with form_col:
-        render_submission_form(geo_df, sector_df, period_df)
-    with status_col:
+    render_submission_form(geo_df, sector_df, period_df)
+    if st.session_state.get("last_submission"):
         render_cdc_tracker()
 
     render_recent_cdc_feed(cdc_feed, province_labels)
-
-    ui.render_provenance_footer(
-        PROVENANCE_SOURCE,
-        PROVENANCE_TABLE,
-        "Real-time stream",
-        latest_ingest,
-    )
 
 
 main()

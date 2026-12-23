@@ -136,12 +136,13 @@ def format_number(
 def configure_page(
     page_title: str,
     *,
+    page_icon: str | None = None,
     layout: Literal["centered", "wide"] = "wide",
 ) -> None:
     """Configure page title and layout once per run (safe in standalone or `main.py` mode)."""
     if st.session_state.get("_cerbi_multipage"):
         return
-    st.set_page_config(page_title=page_title, layout=layout)
+    st.set_page_config(page_title=page_title, page_icon=page_icon, layout=layout)
 
 
 # ---------------------------------------------------------------------------
@@ -292,35 +293,37 @@ def render_empty_state(
 def apply_cerbi_chart_theme(
     fig: go.Figure,
     title: str,
-    subtitle: str,
+    subtitle: str = "",
     x_title: str | None = None,
     y_title: str | None = None,
     height: int = 380,
     provenance: str | None = None,
 ) -> go.Figure:
     """Apply CERBI typography, colors, gridlines, legend, and provenance footer to `fig`."""
+    title_html = html.escape(title)
+    if subtitle:
+        title_html += (
+            f"<br><span style='font-size:12px;color:{COLORS['text_secondary']};"
+            f"font-weight:400;'>{html.escape(subtitle)}</span>"
+        )
     fig.update_layout(
         height=height,
         title={
-            "text": (
-                f"{html.escape(title)}<br><span style='font-size:12px;"
-                f"color:{COLORS['text_secondary']};font-weight:400;'>"
-                f"{html.escape(subtitle)}</span>"
-            ),
-            "x": 0,
-            "xanchor": "left",
-            "y": 1,
+            "text": title_html,
+            "x": 0.5,
+            "xanchor": "center",
+            "y": 0.97,
             "yref": "container",
             "yanchor": "top",
-            "pad": {"t": 12},
-            "font": {"size": 16, "color": COLORS["text_primary"], "family": FONT_STACK},
+            "pad": {"t": 12, "b": 8},
+            "font": {"size": 15, "color": COLORS["text_primary"], "family": FONT_STACK},
         },
         font={"family": FONT_STACK, "size": 12, "color": COLORS["text_primary"]},
         paper_bgcolor=COLORS["bg_surface"],
         plot_bgcolor=COLORS["bg_surface"],
         colorway=list(CHART_PALETTE),
-        # Top margin leaves room for the 2-line title above the horizontal legend.
-        margin={"l": 16, "r": 16, "t": 110, "b": 96 if provenance else 40},
+        # Leave comfortable top margin for centered titles (and optional subtitle).
+        margin={"l": 16, "r": 16, "t": 96 if subtitle else 68, "b": 96 if provenance else 48},
         legend={"orientation": "h", "x": 0, "y": 1.08, "xanchor": "left", "yanchor": "bottom"},
         hoverlabel={
             "bgcolor": COLORS["bg_surface"],
@@ -330,15 +333,21 @@ def apply_cerbi_chart_theme(
     )
     fig.update_xaxes(
         title_text=x_title,
+        title_font={"size": 13, "color": COLORS["text_secondary"], "family": FONT_STACK},
+        title_standoff=8,
+        automargin=True,
         showgrid=False,
         linecolor=COLORS["border_strong"],
-        tickfont={"color": COLORS["text_muted"], "size": 11},
+        tickfont={"color": COLORS["text_secondary"], "size": 12},
     )
     fig.update_yaxes(
         title_text=y_title,
+        title_font={"size": 13, "color": COLORS["text_secondary"], "family": FONT_STACK},
+        title_standoff=10,
+        automargin=True,
         gridcolor=COLORS["border"],
         linecolor=COLORS["border_strong"],
-        tickfont={"color": COLORS["text_muted"], "size": 11},
+        tickfont={"color": COLORS["text_secondary"], "size": 12},
     )
     if provenance:
         # Pixel offset below the plot keeps the footer clear of ticks at any chart height.
@@ -743,6 +752,9 @@ _BENTO_CSS = f"""
   padding: 4px 20px;
   border-right: 1px solid {COLORS["border"]};
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }}
 .cerbi-kpi-item:last-child {{
   border-right: none;
@@ -754,14 +766,54 @@ _BENTO_CSS = f"""
   color: {COLORS["text_secondary"]};
 }}
 .cerbi-kpi-value {{
-  font-size: 26px;
-  line-height: 1.2;
+  font-size: clamp(18px, 1.55vw, 24px);
+  line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: {COLORS["text_primary"]};
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   margin-top: 4px;
+}}
+/* Hide Streamlit's inline "Press Enter to submit form" hint so it never overlaps inputs. */
+[data-testid="InputInstructions"] {{
+  display: none;
+}}
+/* Keep "View source on ODC" pinned to the bottom edge of equal-height regulation cards. */
+[class*="st-key-bento-reg-"] [data-testid="stVerticalBlock"],
+[class*="st-key-bento-spotlight"] [data-testid="stVerticalBlock"] {{
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}}
+[class*="st-key-bento-reg-"] [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]),
+[class*="st-key-bento-spotlight"]
+  [data-testid="stElementContainer"]:has([data-testid="stLinkButton"]) {{
+  margin-top: auto;
+  padding-top: 8px;
+}}
+/* Plain, neutral key-value metadata tags (no pastel fills). */
+.cerbi-meta-row {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 4px 0 12px;
+}}
+.cerbi-meta-tag {{
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: {COLORS["bg_subtle"]};
+  border: 1px solid {COLORS["border"]};
+  font-size: 12px;
+  line-height: 1.35;
+  color: {COLORS["text_primary"]};
+}}
+.cerbi-meta-key {{
+  color: {COLORS["text_muted"]};
+  font-weight: 500;
 }}
 .cerbi-kpi-caption {{
   font-size: 12px;
@@ -965,11 +1017,20 @@ def discover_pages(pages_dir: Path = PAGES_DIR) -> list[tuple[PageSpec, Path]]:
 
 
 def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
-    """Build grouped sidebar navigation with live URLs for implemented pages and None otherwise."""
+    """Build grouped sidebar navigation with live URLs for implemented pages and None otherwise.
+
+    The first implemented page is Streamlit's default page, which is mounted at `/` rather than
+    `/<url_path>`.
+    """
     grouped: dict[str, list[NavItem]] = {}
+    default_assigned = False
     for spec in PAGE_SPECS:
         exists = (pages_dir / spec.filename).is_file()
-        url = f"/{spec.url_path}" if exists else None
+        if exists and not default_assigned:
+            url: str | None = "/"
+            default_assigned = True
+        else:
+            url = f"/{spec.url_path}" if exists else None
         grouped.setdefault(spec.group, []).append((spec.label, spec.icon, url))
     return tuple((heading, tuple(items)) for heading, items in grouped.items())
 
@@ -977,18 +1038,12 @@ def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
 PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = build_nav_groups()
 # Admin shell: operations first, public pages listed below so admins can return to them.
 ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
-    (
-        "Operations",
-        (
-            ("Data Management", "database", None),
-            ("Pipeline Monitoring", "monitoring", None),
-        ),
-    ),
-    ("Public portal", (("Public Explorer", "arrow_back", None),)),
+    ("Operations", (("Data Management", "database", "/admin"),)),
+    ("Public portal", (("Public Explorer", "arrow_back", "/"),)),
 )
 
-PUBLIC_FOOTER: Final[str] = "Public Portal<br>Official regulatory data"
-ADMIN_FOOTER: Final[str] = "Admin workspace<br>Batch ETL and CDC monitoring"
+PUBLIC_FOOTER: Final[str] = ""
+ADMIN_FOOTER: Final[str] = ""
 
 PUBLIC_NAV: Final[tuple[NavItem, ...]] = tuple(
     item for _, items in PUBLIC_NAV_GROUPS for item in items
@@ -1002,8 +1057,15 @@ _SHELL_CSS = f"""
 [data-testid="stSidebar"] {{
   background: {COLORS["bg_surface"]};
   border-right: 1px solid {COLORS["border"]};
+}}
+[data-testid="stSidebar"][aria-expanded="true"] {{
   min-width: 252px;
   max-width: 252px;
+}}
+[data-testid="stSidebar"][aria-expanded="false"] {{
+  min-width: 0;
+  max-width: 0;
+  border-right: none;
 }}
 [data-testid="stSidebar"] > div:first-child {{
   display: flex;
@@ -1113,7 +1175,7 @@ a.cerbi-nav-item:hover {{ background: {COLORS["bg_subtle"]}; color: {COLORS["tex
 .block-container {{
   padding-top: 3.5rem;
   padding-bottom: 2.5rem;
-  max-width: 1440px;
+  max-width: 100%;
 }}
 </style>
 """
@@ -1138,11 +1200,15 @@ def render_sidebar_shell(
     nav: tuple[NavItem, ...] | None = None,
     *,
     groups: tuple[NavGroup, ...] | None = None,
-    footer_lines: tuple[str, ...] = ("Public Portal", "Official & live CDC data"),
+    footer: str | None = None,
+    footer_lines: tuple[str, ...] | None = None,
+    brand_sub: str = "Cambodia Explorer",
 ) -> None:
     """Render the CERBI white sidebar with brand, grouped navigation, and footer.
 
     Pages without a file yet are shown muted with a quiet `Soon` label instead of dead links.
+    `footer` is trusted, page-defined HTML (use `PUBLIC_FOOTER` or `ADMIN_FOOTER`);
+    `footer_lines` is escaped and joined with `<br>`.
     """
     resolved_groups = build_nav_groups() if groups is None else groups
     sections = [("Navigation", nav)] if nav is not None else list(resolved_groups)
@@ -1154,14 +1220,22 @@ def render_sidebar_shell(
         + "</nav></div>"
         for heading, items in sections
     )
-    footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
+    if footer is not None:
+        footer_html = footer
+    elif footer_lines is not None:
+        footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
+    else:
+        footer_html = PUBLIC_FOOTER
+    footer_block = (
+        f'<div class="cerbi-sidebar-footer">{footer_html}</div>' if footer_html else ""
+    )
     st.sidebar.markdown(
         _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
         '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
         '<div><div class="cerbi-brand-name">CERBI</div>'
         f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>'
         f"{groups_html}"
-        f'<div class="cerbi-sidebar-footer">{footer_html}</div>',
+        f"{footer_block}",
         unsafe_allow_html=True,
     )
 
@@ -1290,8 +1364,3 @@ def render_page_intro(title: str, description: str) -> None:
 def render_error_banner(message: str) -> None:
     """Render a user-safe error/info banner (no raw exception details)."""
     st.info(message)
-
-
-def render_plotly_chart(fig: Any, *, key: str | None = None) -> None:
-    """Render a Plotly chart with shared config."""
-    st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG, key=key)

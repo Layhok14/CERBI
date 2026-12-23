@@ -125,11 +125,9 @@ def test_page_renders_bento_sections_links_and_provenance(
     for expected in (
         "Regulation Explorer",
         "Matching regulations",
-        "Latest regulation in effect",
         "Law on Commercial Enterprises",
         "Comply with LCE 2005",
         "Source link unavailable",  # the Prakas row has no URL
-        "Source: Open Development Cambodia",
         "historical context only",
     ):
         assert expected in text, expected
@@ -203,11 +201,14 @@ def test_shell_sidebar_and_top_bar(monkeypatch: pytest.MonkeyPatch, queries_modu
     assert 'aria-current="page"' in sidebar and "Regulation Explorer" in sidebar
     assert "Explorer" in sidebar and "Operations" in sidebar
     assert "stSidebarCollapseButton" in sidebar and "collapsedControl" in sidebar
+    assert 'href="/"' in sidebar
+    assert 'href="/business-explorer"' in sidebar
     assert 'href="/submit-activity"' in sidebar
-    assert sidebar.count('title="Coming soon"') == 3  # unbuilt pages are not dead links
+    assert 'href="/admin"' in sidebar
+    assert sidebar.count('title="Coming soon"') == 0  # all 5 pages are implemented
     assert "cerbi-cta" not in sidebar  # no dark promo CTA for unbuilt features
     text = _text(at)
-    assert "Official (ODC)" in text and "Compliance points" in text
+    assert "Compliance points" in text
     assert "—" not in text
 
 

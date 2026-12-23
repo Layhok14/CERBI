@@ -308,7 +308,12 @@ def page(env: None, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def _run(at: AppTest | None = None) -> AppTest:
-    return (at or AppTest.from_file(str(PAGE), default_timeout=30)).run()
+    if at is None:
+        from cerbi.ui import auth
+
+        at = AppTest.from_file(str(PAGE), default_timeout=30)
+        at.session_state[auth.ADMIN_SESSION_KEY] = "admin"
+    return at.run()
 
 
 def _text(at: AppTest) -> str:
@@ -339,7 +344,7 @@ def test_page_shows_health_sources_upload_and_history(page: dict[str, Any]) -> N
     assert "—" not in text and "·" not in text
     assert "SUCCESS" not in text.replace("application.pipeline_run", "")  # sentence-case badges
     sidebar = at.sidebar.markdown[0].value
-    assert "Admin Operations" in sidebar and "CDC stream: Degraded" in sidebar
+    assert "Admin Operations" in sidebar and "CDC stream:" not in sidebar
 
 
 def test_run_etl_button_triggers_runner_and_reports_preserved_data(page: dict[str, Any]) -> None:

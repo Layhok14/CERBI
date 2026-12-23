@@ -45,6 +45,7 @@ uv run --offline ruff check .
 | Regulation Explorer | `uv run --offline pytest tests/test_regulation_explorer.py` | `src/cerbi/ui/pages/3_regulation_explorer.py` (headless `AppTest`) |
 | Regulation filters | `uv run --offline pytest tests/test_regulation_filters.py` | `src/cerbi/ui/regulation_filters.py` cascading tag filters; every offered option keeps at least one result |
 | Submit Activity page | `uv run --offline pytest tests/test_submit_activity.py` | `src/cerbi/ui/submission.py` Pydantic validation and `src/cerbi/ui/pages/4_submit_activity.py` (headless `AppTest`) |
+| Admin sign-in | `uv run --offline pytest tests/test_admin_auth.py` | `src/cerbi/ui/auth.py` scrypt password hashing, login gate, sign-out, and `5_data_management.py` access control |
 | Multipage navigation | `uv run --offline pytest tests/test_main_navigation.py` | `main.py` page discovery, `st.navigation` integration, layer boundary checks |
 | Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
@@ -236,16 +237,18 @@ Check:
 - On **Submit Activity**, submitting without selecting a province shows a validation error without writing to PostgreSQL.
 - Submitting a valid report inserts into PostgreSQL `application.client_submission` (`source_channel = 'web_ui'`), displays the returned `submission_id`, and updates the **Live CDC Propagation** card to **Delivered to ClickHouse** with latency once `cerbi.cdc.consume` flushes the event to `analytics.cdc_events`.
 - The **Recent Live Client Submissions** table lists the new event after clicking **Refresh feed**.
-## 9. Admin Data Management Page (Live Postgres + ClickHouse)
+## 10. Admin Data Management Page (Live Postgres + ClickHouse)
 
-Requires migrations and seeds (section 3). Kafka and Debezium are optional: without them the CDC card shows those stages as **Offline** and the page still works.
+Requires migrations and seeds (section 3) plus `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in `.env` (generate a hash with `uv run --offline python -m cerbi.ui.auth`). Kafka and Debezium are optional: without them the CDC card shows those stages as **Offline** and the page still works.
 
 ```bash
-uv run --offline pytest tests/test_data_management.py -q
+uv run --offline pytest tests/test_admin_auth.py tests/test_data_management.py -q
 uv run --offline streamlit run src/cerbi/ui/pages/5_data_management.py
 ```
 
 Check (layout follows the admin Stitch export, adapted to design.md §10):
+
+- Opening the page signed out shows **Admin Sign In** and blocks access to ETL controls, uploads, and run history; signing in with the configured credentials opens the workspace and shows **Sign out** in the sidebar.
 
 - Top bar shows **Admin Data Management**, a search box, the last health-check time, and an **Admin** badge. The sidebar says "Admin Operations" and its footer shows the CDC stream status and Kafka lag.
 - **Pipeline and infrastructure health** shows one flat strip: ClickHouse, Debezium CDC, Kafka lag, and Batch sources, each with a status badge. **Run all pipelines** runs every source.
@@ -258,7 +261,4 @@ Check (layout follows the admin Stitch export, adapted to design.md §10):
 
 ## Not Yet Implemented
 
-Update this file with test commands once these stubs are implemented:
-
-- Streamlit UI pages other than Regulation Explorer and Data Management (`src/cerbi/ui/pages/`) and the multipage entry point
-- Admin sign-in: the Data Management page is a separate page but has no authentication yet
+All planned modules and UI pages are implemented. See sections 1-10 above for test commands.

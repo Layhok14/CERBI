@@ -3,7 +3,7 @@
 ## 1. Purpose & Core Idea
 **Cambodia Economic and Regulation Business Intelligence (CERBI)** unifies official Cambodian economic statistics (DataEF), curated business regulations (Open Development Cambodia), and live client-submitted business activity reports into a single analytical platform.
 
-By combining official government batch datasets with high-growth client submissions and explorer telemetry, the system demonstrates both **batch dimensional warehousing** and **real-time Change Data Capture (CDC)** within a 2-week, 4-person delivery scope.
+By combining official government batch datasets with high-growth client submissions and explorer telemetry, the system demonstrates both **batch dimensional warehousing** and **real-time Change Data Capture (CDC)** within a 2-week, 6-person delivery scope.
 
 ---
 

@@ -3,7 +3,7 @@
 **Project:** Cambodia Economic and Regulation Business Intelligence (`cerbi`)  
 **Status:** Active Hybrid Standards (v0.2) | **Last Updated:** 13 December 2026
 
-These standards govern our 4-person engineering team across the batch ETL pipeline, real-time CDC stream, databases, and Streamlit application.
+These standards govern our 6-person engineering team across the batch ETL pipeline, real-time CDC stream, databases, and Streamlit application.
 
 ---
 
