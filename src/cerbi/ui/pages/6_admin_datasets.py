@@ -331,15 +331,14 @@ def render_upload_card() -> None:
             or st.session_state.get(KEY_UPLOAD) != content
         ):
             try:
-                lookups = admin.load_dimension_lookups()
-                preview = admin.preview_upload(key, upload.name, content, lookups)
+                # preview_upload reads the dimension lookups from ClickHouse itself and
+                # never writes anything (no raw archive, no pipeline_run row, no load).
+                preview = admin.preview_upload(key, content, upload.name)
             except Exception as exc:
                 preview = admin.UploadPreview(
                     dataset_key=key,
                     file_name=Path(upload.name).name,
-                    rows_extracted=0,
-                    rows_validated=0,
-                    rows_rejected=0,
+                    stage="read",
                     error=f"Could not validate file: {admin.short_error(exc)}",
                 )
             st.session_state[KEY_PREVIEW] = preview
