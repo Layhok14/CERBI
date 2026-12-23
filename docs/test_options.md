@@ -46,6 +46,7 @@ uv run --offline ruff check .
 | Regulation filters | `uv run --offline pytest tests/test_regulation_filters.py` | `src/cerbi/ui/regulation_filters.py` cascading tag filters; every offered option keeps at least one result |
 | Submit Activity page | `uv run --offline pytest tests/test_submit_activity.py` | `src/cerbi/ui/submission.py` Pydantic validation and `src/cerbi/ui/pages/4_submit_activity.py` (headless `AppTest`) |
 | Admin sign-in | `uv run --offline pytest tests/test_admin_auth.py` | `src/cerbi/ui/auth.py` scrypt password hashing, login gate, sign-out, and `5_data_management.py` access control |
+| Admin split pages | `uv run --offline pytest tests/test_admin_pages.py` | `src/cerbi/ui/pages/6_admin_datasets.py` (dataset list, row viewer, CSV upload) and `7_admin_history.py` (run logs, search, CSV export) |
 | Multipage navigation | `uv run --offline pytest tests/test_main_navigation.py` | `main.py` page discovery, `st.navigation` integration, layer boundary checks |
 | Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |

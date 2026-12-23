@@ -165,7 +165,7 @@ def test_discover_pages_and_nav_groups(tmp_path: Path) -> None:
         (tmp_path / spec.filename).write_text("# page\n", encoding="utf-8")
     all_groups = ui.build_nav_groups(tmp_path)
     urls = [url for _, items in all_groups for _, _, url in items]
-    assert len(urls) == len(ui.PAGE_SPECS)
+    assert len(urls) == sum(1 for spec in ui.PAGE_SPECS if spec.show_in_public_nav)
     assert all(url is not None and url.startswith("/") for url in urls)
 
 

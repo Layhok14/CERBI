@@ -30,7 +30,6 @@ def build_navigation_pages(
         page = page_factory(
             str(path),
             title=spec.label,
-            icon=f":material/{spec.icon}:",
             url_path=spec.url_path,
             default=not default_assigned,
         )
@@ -51,6 +50,13 @@ def main() -> None:
             "No UI pages were found under `src/cerbi/ui/pages/`. Add a page and reload."
         )
         return
+
+    page_map: dict[str, Any] = {}
+    for page_list in pages.values():
+        for page in page_list:
+            url = "/" if getattr(page, "default", False) else f"/{page.url_path}"
+            page_map[url] = page
+    st.session_state["_cerbi_pages"] = page_map
 
     current_page = st.navigation(pages, position="hidden")
     current_page.run()

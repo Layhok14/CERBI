@@ -311,6 +311,7 @@ def apply_cerbi_chart_theme(
         title={
             "text": title_html,
             "x": 0.5,
+            "xref": "container",
             "xanchor": "center",
             "y": 0.97,
             "yref": "container",
@@ -322,9 +323,15 @@ def apply_cerbi_chart_theme(
         paper_bgcolor=COLORS["bg_surface"],
         plot_bgcolor=COLORS["bg_surface"],
         colorway=list(CHART_PALETTE),
-        # Leave comfortable top margin for centered titles (and optional subtitle).
-        margin={"l": 16, "r": 16, "t": 96 if subtitle else 68, "b": 96 if provenance else 48},
-        legend={"orientation": "h", "x": 0, "y": 1.08, "xanchor": "left", "yanchor": "bottom"},
+        # Leave clear vertical separation between title, optional subtitle, and legend.
+        margin={"l": 16, "r": 16, "t": 116 if subtitle else 88, "b": 96 if provenance else 48},
+        legend={
+            "orientation": "h",
+            "x": 0.5,
+            "y": 1.02,
+            "xanchor": "center",
+            "yanchor": "bottom",
+        },
         hoverlabel={
             "bgcolor": COLORS["bg_surface"],
             "bordercolor": COLORS["border_strong"],
@@ -710,7 +717,7 @@ _BENTO_CSS = f"""
 [class*="st-key-bento-"] {{
   background: {COLORS["bg_surface"]};
   border: 1px solid {COLORS["border"]};
-  border-radius: 8px;
+  border-radius: 0;
   padding: 20px;
 }}
 .cerbi-metric {{
@@ -742,22 +749,20 @@ _BENTO_CSS = f"""
 .cerbi-kpi-strip {{
   display: grid;
   grid-template-columns: repeat(var(--kpi-cols, 4), minmax(0, 1fr));
-  background: {COLORS["bg_surface"]};
-  border: 1px solid {COLORS["border"]};
-  border-radius: 10px;
-  padding: 18px 8px;
+  gap: 12px;
   margin-bottom: 16px;
 }}
 .cerbi-kpi-item {{
-  padding: 4px 20px;
-  border-right: 1px solid {COLORS["border"]};
+  background: {COLORS["bg_surface"]};
+  border: 1px solid {COLORS["border"]};
+  border-radius: 0;
+  padding: 18px 16px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-}}
-.cerbi-kpi-item:last-child {{
-  border-right: none;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
 }}
 .cerbi-kpi-label {{
   font-size: 13px;
@@ -778,6 +783,10 @@ _BENTO_CSS = f"""
 /* Hide Streamlit's inline "Press Enter to submit form" hint so it never overlaps inputs. */
 [data-testid="InputInstructions"] {{
   display: none;
+}}
+[class*="st-key-bento-reg-"] p,
+[class*="st-key-bento-reg-"] li {{
+  max-width: 72ch;
 }}
 /* Keep "View source on ODC" pinned to the bottom edge of equal-height regulation cards. */
 [class*="st-key-bento-reg-"] [data-testid="stVerticalBlock"],
@@ -977,6 +986,7 @@ class PageSpec:
     icon: str
     filename: str
     url_path: str
+    show_in_public_nav: bool = True
 
 
 PAGE_SPECS: Final[tuple[PageSpec, ...]] = (
@@ -1002,6 +1012,22 @@ PAGE_SPECS: Final[tuple[PageSpec, ...]] = (
         "admin_panel_settings",
         "5_data_management.py",
         "admin",
+    ),
+    PageSpec(
+        "Operations",
+        "Datasets & Uploads",
+        "database",
+        "6_admin_datasets.py",
+        "admin-datasets",
+        show_in_public_nav=False,
+    ),
+    PageSpec(
+        "Operations",
+        "Run History",
+        "history",
+        "7_admin_history.py",
+        "admin-history",
+        show_in_public_nav=False,
     ),
 )
 
@@ -1031,14 +1057,23 @@ def build_nav_groups(pages_dir: Path = PAGES_DIR) -> tuple[NavGroup, ...]:
             default_assigned = True
         else:
             url = f"/{spec.url_path}" if exists else None
+        if not spec.show_in_public_nav:
+            continue
         grouped.setdefault(spec.group, []).append((spec.label, spec.icon, url))
     return tuple((heading, tuple(items)) for heading, items in grouped.items())
 
 
 PUBLIC_NAV_GROUPS: Final[tuple[NavGroup, ...]] = build_nav_groups()
-# Admin shell: operations first, public pages listed below so admins can return to them.
+# Admin shell: focused operational pages plus a link back to the public portal.
 ADMIN_NAV_GROUPS: Final[tuple[NavGroup, ...]] = (
-    ("Operations", (("Data Management", "database", "/admin"),)),
+    (
+        "Operations",
+        (
+            ("Health & CDC", "monitoring", "/admin"),
+            ("Datasets & Uploads", "database", "/admin-datasets"),
+            ("Run History", "history", "/admin-history"),
+        ),
+    ),
     ("Public portal", (("Public Explorer", "arrow_back", "/"),)),
 )
 
@@ -1177,13 +1212,76 @@ a.cerbi-nav-item:hover {{ background: {COLORS["bg_subtle"]}; color: {COLORS["tex
   padding-bottom: 2.5rem;
   max-width: 100%;
 }}
+.cerbi-nav-item:focus-visible {{
+  outline: 2px solid {COLORS["primary"]};
+  outline-offset: 2px;
+}}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] {{
+  padding: 6px 12px;
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: {COLORS["text_secondary"]};
+  text-decoration: none;
+}}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] span,
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p {{
+  text-decoration: none;
+}}
+[data-testid="stDataFrame"],
+.cerbi-table-scroll {{
+  overflow-x: auto;
+  max-width: 100%;
+  width: 100%;
+}}
+.cerbi-plain-table {{
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}}
+.cerbi-plain-table th {{
+  text-align: left;
+  font-weight: 500;
+  color: {COLORS["text_secondary"]};
+  background: {COLORS["bg_subtle"]};
+  padding: 10px 12px;
+  border-bottom: 1px solid {COLORS["border"]};
+  white-space: nowrap;
+}}
+.cerbi-plain-table td {{
+  padding: 10px 12px;
+  border-bottom: 1px solid {COLORS["border"]};
+  color: {COLORS["text_primary"]};
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover {{
+  background: {COLORS["bg_subtle"]};
+  color: {COLORS["text_primary"]};
+}}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] {{
+  background: {COLORS["bg_subtle"]};
+  color: {COLORS["primary"]};
+  font-weight: 600;
+}}
+[data-testid="stToast"] {{
+  background: {COLORS["bg_surface"]};
+  border: 1px solid {COLORS["border_strong"]};
+  border-left: 4px solid {COLORS["primary"]};
+  border-radius: 0;
+  color: {COLORS["text_primary"]};
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 500;
+}}
 </style>
 """
 
 
 def _nav_item_html(label: str, icon: str, url: str | None, active: bool) -> str:
-    icon_html = f'<span class="cerbi-icon" aria-hidden="true">{html.escape(icon)}</span>'
-    inner = f"{icon_html}<span>{html.escape(label)}</span>"
+    del icon
+    inner = f"<span>{html.escape(label)}</span>"
     if active:
         return f'<span class="cerbi-nav-item active" aria-current="page">{inner}</span>'
     if url:
@@ -1212,6 +1310,45 @@ def render_sidebar_shell(
     """
     resolved_groups = build_nav_groups() if groups is None else groups
     sections = [("Navigation", nav)] if nav is not None else list(resolved_groups)
+    page_map: dict[str, Any] = st.session_state.get("_cerbi_pages") or {}
+    if footer is not None:
+        footer_html = footer
+    elif footer_lines is not None:
+        footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
+    else:
+        footer_html = PUBLIC_FOOTER
+
+    st.sidebar.markdown(
+        _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
+        '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
+        '<div><div class="cerbi-brand-name">CERBI</div>'
+        f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>',
+        unsafe_allow_html=True,
+    )
+
+    if page_map:
+        # Native st.page_link keeps the same WebSocket session so login state persists.
+        for heading, items in sections:
+            st.sidebar.markdown(
+                f'<div class="cerbi-nav-group-label">{html.escape(heading)}</div>',
+                unsafe_allow_html=True,
+            )
+            for label, icon, url in items:
+                target = page_map.get(url) if url else None
+                if target is not None:
+                    st.sidebar.page_link(target, label=label, use_container_width=True)
+                else:
+                    st.sidebar.markdown(
+                        _nav_item_html(label, icon, url, label == active),
+                        unsafe_allow_html=True,
+                    )
+        if footer_html:
+            st.sidebar.markdown(
+                f'<div class="cerbi-sidebar-footer">{footer_html}</div>',
+                unsafe_allow_html=True,
+            )
+        return
+
     groups_html = "".join(
         f'<div class="cerbi-nav-group">'
         f'<div class="cerbi-nav-group-label">{html.escape(heading)}</div>'
@@ -1220,24 +1357,10 @@ def render_sidebar_shell(
         + "</nav></div>"
         for heading, items in sections
     )
-    if footer is not None:
-        footer_html = footer
-    elif footer_lines is not None:
-        footer_html = "<br>".join(html.escape(line) for line in footer_lines if line)
-    else:
-        footer_html = PUBLIC_FOOTER
     footer_block = (
         f'<div class="cerbi-sidebar-footer">{footer_html}</div>' if footer_html else ""
     )
-    st.sidebar.markdown(
-        _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
-        '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
-        '<div><div class="cerbi-brand-name">CERBI</div>'
-        f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>'
-        f"{groups_html}"
-        f"{footer_block}",
-        unsafe_allow_html=True,
-    )
+    st.sidebar.markdown(f"{groups_html}{footer_block}", unsafe_allow_html=True)
 
 
 def render_topbar_title(
@@ -1359,6 +1482,21 @@ def build_year_options(*dfs: pd.DataFrame | None) -> list[int]:
 def render_page_intro(title: str, description: str) -> None:
     """Render a simple page title/description (compat helper)."""
     render_topbar_title(title, description)
+
+
+def notify_action(message: str, *, key: str | None = None) -> None:
+    """Queue or display a high-contrast toast notification matching our sharp-box style."""
+    if key:
+        st.session_state[key] = message
+    else:
+        st.toast(message)
+
+
+def flush_notification(key: str) -> None:
+    """Show and clear a queued action notification after a rerun."""
+    message = st.session_state.pop(key, None)
+    if message:
+        st.toast(str(message))
 
 
 def render_error_banner(message: str) -> None:

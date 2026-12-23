@@ -74,7 +74,11 @@ def test_build_navigation_pages_promotes_overview_when_present(tmp_path: Path) -
         "Regulation Explorer",
         "Submit Activity",
     ]
-    assert [p["title"] for p in grouped["Operations"]] == ["Admin Portal"]
+    assert [p["title"] for p in grouped["Operations"]] == [
+        "Admin Portal",
+        "Datasets & Uploads",
+        "Run History",
+    ]
     assert grouped["Explorer"][0]["default"] is True
     assert all(not p["default"] for p in grouped["Explorer"][1:])
 
@@ -92,7 +96,10 @@ def test_main_entrypoint_renders_default_page_without_errors(
     assert not at.exception
     sidebar = "\n".join(m.value for m in at.sidebar.markdown)
     assert "CERBI" in sidebar
-    assert 'href="/submit-activity"' in sidebar
+    page_links = at.sidebar.get("page_link")
+    assert any(link.label == "Submit Activity" for link in page_links) or (
+        'href="/submit-activity"' in sidebar
+    )
 
 
 def test_main_has_no_raw_sql_forbidden_imports_or_em_dashes() -> None:
