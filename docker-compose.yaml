@@ -29,6 +29,7 @@ services:
       start_period: 10s
     networks:
       - cerbi-network
+        
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
@@ -142,4 +143,7 @@ volumes:
 
 networks:
   cerbi-network:
-    driver: bridge
+    ipam: 
+      driver: default 
+      config: 
+        - subnet: 10.99.0.0/24
