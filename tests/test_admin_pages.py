@@ -111,3 +111,38 @@ def test_history_page_shows_kpis_errors_and_search(
     filtered = "\n".join(m.value for m in at.markdown)
     assert "Approved FDI Projects by Sector" in filtered
     assert "Cambodian Business Laws" not in filtered
+
+
+def test_admin_pages_only_call_helpers_that_exist() -> None:
+    """Every `admin.<name>` used by an admin page must exist in `cerbi.ui.admin_data`."""
+    import ast
+
+    from cerbi.ui import admin_data
+
+    for page in ("5_data_management.py", "6_admin_datasets.py", "7_admin_history.py"):
+        tree = ast.parse((PAGES_DIR / page).read_text(encoding="utf-8"))
+        used = {
+            node.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "admin"
+        }
+        missing = sorted(name for name in used if not hasattr(admin_data, name))
+        assert not missing, f"{page} calls missing admin_data helpers: {missing}"
+
+
+def test_datasets_page_upload_preview_rejects_bad_csv(admin_env: None) -> None:
+    """The upload card's call (key, content, file name) flags bad rows and loads nothing."""
+    from cerbi.ui import admin_data as admin
+
+    bad = (
+        b"business_type,period,new_registrations,status_flag\n"
+        b"Sole Proprietorship,2023,120,FINAL\n"
+        b"Partnership,2023,-5,FINAL\n"
+        b"Company,2023,abc,BOGUS\n"
+    )
+    preview = admin.preview_upload("business_registrations", bad, "bad.csv")
+    assert not preview.ok and preview.stage == "source"
+    assert (preview.rows_extracted, preview.rows_validated, preview.rows_rejected) == (3, 1, 2)
+    assert len(preview.failures) == 3
