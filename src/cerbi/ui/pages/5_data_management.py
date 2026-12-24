@@ -86,8 +86,7 @@ def load_throughput(hours: int = THROUGHPUT_HOURS) -> pd.DataFrame:
 
 
 def clear_caches() -> None:
-    load_freshness.clear()
-    load_history.clear()
+    st.cache_data.clear()
 
 
 def _read_row_count(table: str) -> int | None:
@@ -105,7 +104,20 @@ def execute(keys: list[str], *, use_snapshot: bool = True) -> None:
         for key in keys:
             table = DATASET_REGISTRY[key].target_table
             before = _read_row_count(table)
-            result = runner.run_pipeline(key, source_path=None, use_snapshot=use_snapshot)
+            try:
+                result = runner.run_pipeline(key, source_path=None, use_snapshot=use_snapshot)
+            except Exception as exc:
+                now = datetime.now(UTC)
+                result = runner.PipelineRunResult(
+                    run_id=None,
+                    dataset_key=key,
+                    target_table=table,
+                    status=runner.RunStatus.FAILED,
+                    started_at=now,
+                    finished_at=now,
+                    duration_seconds=0.0,
+                    error_message=admin.short_error(exc) or "Pipeline execution failed.",
+                )
             after = _read_row_count(table)
             row = admin.run_result_row(result, before, after)
             preserved = admin.data_preserved(result, before, after)
@@ -279,7 +291,7 @@ def main() -> None:
     ui.inject_bento_styles()
     st.markdown(PAGE_CSS, unsafe_allow_html=True)
 
-    if not auth.render_admin_login_gate():
+    if not auth.render_admin_login_gate(active=NAV_ACTIVE):
         return
 
     cdc_error: str | None = None

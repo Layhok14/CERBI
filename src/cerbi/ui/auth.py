@@ -187,7 +187,7 @@ def render_admin_signout_button() -> None:
         st.rerun()
 
 
-def render_admin_login_gate(cfg: Any | None = None) -> bool:
+def render_admin_login_gate(cfg: Any | None = None, *, active: str = "Health & CDC") -> bool:
     """Render the admin sign-in form when unauthenticated.
 
     Returns True if the current session is authenticated and the caller may render the
@@ -197,7 +197,7 @@ def render_admin_login_gate(cfg: Any | None = None) -> bool:
         return True
 
     ui.render_sidebar_shell(
-        active="Health & CDC",
+        active=active,
         groups=ui.ADMIN_NAV_GROUPS,
         footer=ui.ADMIN_FOOTER,
         brand_sub="Admin Operations",

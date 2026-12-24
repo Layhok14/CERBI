@@ -39,31 +39,45 @@ TABLE_CSS = f"""
 
 def _history_table_html(history: pd.DataFrame) -> str:
     frame = admin.history_frame(history)
-    headers = ["Run ID", "Dataset", "Status", "Extracted", "Validated", "Rejected", "Loaded"]
+    headers = [
+        "Started",
+        "Dataset",
+        "Status",
+        "Extracted",
+        "Validated",
+        "Rejected",
+        "Loaded",
+        "Duration",
+        "Run ID",
+    ]
+    numeric_cols = {3, 4, 5, 6, 7}
     head = "".join(
-        f'<th class="{"num" if i >= 3 else ""}">{html.escape(name)}</th>'
+        f'<th class="{"num" if i in numeric_cols else ""}">{html.escape(name)}</th>'
         for i, name in enumerate(headers)
     )
     rows_html: list[str] = []
     for _, row in frame.iterrows():
-        status_raw = str(row["Status"])
-        tone = admin.RUN_STATUS_TONES.get(status_raw, "neutral")
-        label = admin.RUN_STATUS_LABELS.get(status_raw, status_raw.title())
-        row_class = "failed" if status_raw == "FAILED" else ""
+        status_raw = str(row["Status"]).strip()
+        status_key = status_raw.upper()
+        tone = admin.RUN_STATUS_TONES.get(status_key, "neutral")
+        label = admin.RUN_STATUS_LABELS.get(status_key, status_raw or admin.MISSING_VALUE)
+        row_class = "failed" if status_key == "FAILED" else ""
         cells = [
-            f"<td>{html.escape(str(row['Run ID']))}</td>",
+            f"<td>{html.escape(str(row['Started']))}</td>",
             f"<td>{html.escape(str(row['Dataset']))}</td>",
             f"<td>{ui.status_badge_html(label, tone)}</td>",  # type: ignore[arg-type]
             f'<td class="num">{html.escape(str(row["Extracted"]))}</td>',
             f'<td class="num">{html.escape(str(row["Validated"]))}</td>',
             f'<td class="num">{html.escape(str(row["Rejected"]))}</td>',
             f'<td class="num">{html.escape(str(row["Loaded"]))}</td>',
+            f'<td class="num">{html.escape(str(row["Duration"]))}</td>',
+            f"<td>{html.escape(str(row['Run ID']))}</td>",
         ]
         rows_html.append(f'<tr class="{row_class}">{"".join(cells)}</tr>')
         error = row["Error"]
         if error:
             rows_html.append(
-                f'<tr class="failed error-line"><td colspan="7">'
+                f'<tr class="failed error-line"><td colspan="{len(headers)}">'
                 f'<div class="error-text">{html.escape(str(error))}</div></td></tr>'
             )
     return (
@@ -82,7 +96,7 @@ def main() -> None:
     ui.inject_bento_styles()
     st.markdown(TABLE_CSS, unsafe_allow_html=True)
 
-    if not auth.render_admin_login_gate():
+    if not auth.render_admin_login_gate(active=NAV_ACTIVE):
         return
 
     ui.render_sidebar_shell(

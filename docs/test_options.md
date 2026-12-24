@@ -47,6 +47,7 @@ uv run --offline ruff check .
 | Submit Activity page | `uv run --offline pytest tests/test_submit_activity.py` | `src/cerbi/ui/submission.py` Pydantic validation and `src/cerbi/ui/pages/4_submit_activity.py` (headless `AppTest`) |
 | Admin sign-in | `uv run --offline pytest tests/test_admin_auth.py` | `src/cerbi/ui/auth.py` scrypt password hashing, login gate, sign-out, and `5_data_management.py` access control |
 | Admin split pages | `uv run --offline pytest tests/test_admin_pages.py` | `src/cerbi/ui/pages/6_admin_datasets.py` (dataset list, row viewer, CSV upload) and `7_admin_history.py` (run logs, search, CSV export) |
+| Admin workflows (E2E) | `uv run --offline pytest tests/test_admin_workflows_integration.py` | Public/admin nav separation, login gate on all 3 admin pages, full ETL + valid/invalid CSV + failure isolation lifecycle, and CDC metrics after `scripts/simulate_clients.py` |
 | Multipage navigation | `uv run --offline pytest tests/test_main_navigation.py` | `main.py` page discovery, `st.navigation` integration, layer boundary checks |
 | Client simulator | `uv run --offline pytest tests/test_simulate_clients.py` | `scripts/simulate_clients.py` record generation, Pydantic contracts, CLI flags, `--verify` pass/fail (fake DBs) |
 | ETL extractors | `uv run --offline pytest tests/test_etl_extractors.py` | `src/cerbi/etl_pipeline/extractors/` pagination, retries, CSV parsing, raw snapshots |
@@ -243,21 +244,18 @@ Check:
 Requires migrations and seeds (section 3) plus `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in `.env` (generate a hash with `uv run --offline python -m cerbi.ui.auth`). Kafka and Debezium are optional: without them the CDC card shows those stages as **Offline** and the page still works.
 
 ```bash
-uv run --offline pytest tests/test_admin_auth.py tests/test_data_management.py -q
-uv run --offline streamlit run src/cerbi/ui/pages/5_data_management.py
+uv run --offline pytest tests/test_admin_auth.py tests/test_admin_pages.py tests/test_data_management.py tests/test_admin_workflows_integration.py -q
+uv run --offline streamlit run main.py
 ```
 
-Check (layout follows the admin Stitch export, adapted to design.md §10):
+Check (admin portal is split across `/admin`, `/admin-datasets`, and `/admin-history`):
 
-- Opening the page signed out shows **Admin Sign In** and blocks access to ETL controls, uploads, and run history; signing in with the configured credentials opens the workspace and shows **Sign out** in the sidebar.
-
-- Top bar shows **Admin Data Management**, a search box, the last health-check time, and an **Admin** badge. The sidebar says "Admin Operations" and its footer shows the CDC stream status and Kafka lag.
-- **Pipeline and infrastructure health** shows one flat strip: ClickHouse, Debezium CDC, Kafka lag, and Batch sources, each with a status badge. **Run all pipelines** runs every source.
-- **CDC stream throughput** charts `cdc_events` per hour for the last 24 hours (run `scripts/simulate_clients.py` first). With no events it shows one sentence instead of an empty chart.
-- **Configured data sources** lists all 5 sources with row counts, origin and source ID, coverage, last sync, last-run badge, and a **Run ETL** button each. **Saved snapshot** works offline.
-- Choose **Live DataEF API** with no internet and click **Run ETL**: the run fails, the green note says existing rows were kept, and the run history shows the error under the failed row.
-- **CSV upload and validation**: a file with a negative or non-numeric count shows `Extracted | Validated | Rejected` in red, the errors (row, column, rule, value), and no load button. A valid file shows a preview; tick the confirmation and click **Load validated rows**. The raw file is archived under `data/raw/<dataset>/`.
-- Search `fdi` in the top bar: only that source and its runs remain.
+- Opening any admin route signed out shows **Admin Sign In** and blocks access to ETL controls, uploads, and run history; signing in with the configured credentials opens the workspace and shows **Sign out** in the sidebar.
+- Public client pages (`/`, `/business-explorer`, `/regulation-explorer`, `/submit-activity`) do not expose ETL triggers, CSV uploads, or `/admin-datasets` / `/admin-history` sidebar links.
+- **Health & CDC (`/admin`):** **Pipeline and infrastructure health** shows ClickHouse, Debezium CDC, Kafka lag, and Batch sources, each with a status badge. **Run all pipelines** runs every source. **CDC stream throughput** charts `cdc_events` per hour for the last 24 hours (run `scripts/simulate_clients.py` first). With no events it shows one sentence instead of an empty chart.
+- **Datasets & Uploads (`/admin-datasets`):** Lists all 5 sources with row counts, origin and source ID, coverage, last sync, last-run badge, **View rows**, and a **Run ETL** button each. **Saved snapshot** works offline. Choose **Live DataEF API** with no internet and click **Run ETL**: the run fails, the green note says existing rows were kept, and the error is logged.
+- **CSV upload and validation (`/admin-datasets`):** A file with a negative or non-numeric count shows `Extracted | Validated | Rejected` in red, the errors (row, column, rule, value), and no load button. A valid file shows a preview; tick the confirmation and click **Load validated rows**. The raw file is archived under `data/raw/<dataset>/`.
+- **Run History (`/admin-history`):** Shows KPI totals, full `application.pipeline_run` history with green/red status badges and inline failure errors, search (e.g. `fdi`), and **Download CSV**.
 - Running the **Cambodian Business Laws** pipeline keeps `regulation_type`, issuing bodies, and compliance highlights in `dim_regulation`.
 
 ## Not Yet Implemented

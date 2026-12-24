@@ -39,11 +39,13 @@ KEY_SELECTED = "adm_ds_selected"
 KEY_RESULTS = "adm_ds_last_results"
 
 DATASET_LOADERS: dict[str, Callable[[], pd.DataFrame]] = {
-    "business_registrations": queries.get_business_registrations,
-    "enterprise_stock": queries.get_enterprise_stock_by_province,
-    "sector_enterprises": queries.get_sector_enterprises,
-    "fdi_projects": queries.get_fdi_projects,
-    "regulations": queries.get_regulations,
+    "business_registrations": lambda: queries.get_business_registrations(
+        start_year=0, end_year=65535
+    ),
+    "enterprise_stock": lambda: queries.get_enterprise_stock_by_province(),
+    "sector_enterprises": lambda: queries.get_sector_enterprises(),
+    "fdi_projects": lambda: queries.get_fdi_projects(),
+    "regulations": lambda: queries.get_regulations(start_year=0, end_year=65535),
 }
 
 
@@ -87,8 +89,7 @@ def load_history(limit: int = HISTORY_LIMIT) -> pd.DataFrame:
 
 
 def clear_caches() -> None:
-    load_freshness.clear()
-    load_history.clear()
+    st.cache_data.clear()
 
 
 def _read_row_count(table: str) -> int | None:
@@ -106,7 +107,20 @@ def execute(keys: list[str], *, use_snapshot: bool, file_path: Path | None = Non
         for key in keys:
             table = DATASET_REGISTRY[key].target_table
             before = _read_row_count(table)
-            result = runner.run_pipeline(key, source_path=file_path, use_snapshot=use_snapshot)
+            try:
+                result = runner.run_pipeline(key, source_path=file_path, use_snapshot=use_snapshot)
+            except Exception as exc:
+                now = datetime.now(UTC)
+                result = runner.PipelineRunResult(
+                    run_id=None,
+                    dataset_key=key,
+                    target_table=table,
+                    status=runner.RunStatus.FAILED,
+                    started_at=now,
+                    finished_at=now,
+                    duration_seconds=0.0,
+                    error_message=admin.short_error(exc) or "Pipeline execution failed.",
+                )
             after = _read_row_count(table)
             row = admin.run_result_row(result, before, after)
             preserved = admin.data_preserved(result, before, after)
@@ -331,12 +345,12 @@ def render_upload_card() -> None:
             or st.session_state.get(KEY_UPLOAD) != content
         ):
             try:
-                lookups = admin.load_dimension_lookups()
-                preview = admin.preview_upload(key, upload.name, content, lookups)
+                preview = admin.preview_upload(key, content, upload.name)
             except Exception as exc:
                 preview = admin.UploadPreview(
                     dataset_key=key,
                     file_name=Path(upload.name).name,
+                    stage="read",
                     rows_extracted=0,
                     rows_validated=0,
                     rows_rejected=0,
@@ -354,7 +368,12 @@ def render_upload_card() -> None:
             f"Confirm loading {preview.rows_validated:,} validated rows into {dataset_label(key)}",
             key="adm_ds_confirm",
         )
-        if st.button("Load validated rows", type="primary", disabled=not confirmed):
+        if st.button(
+            "Load validated rows",
+            type="primary",
+            disabled=not confirmed,
+            key="adm_ds_load",
+        ):
             suffix = Path(preview.file_name).suffix or ".csv"
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp.write(content)
@@ -372,7 +391,7 @@ def main() -> None:
     ui.configure_page(f"{PAGE_TITLE} | CERBI", layout="wide")
     ui.inject_bento_styles()
 
-    if not auth.render_admin_login_gate():
+    if not auth.render_admin_login_gate(active=NAV_ACTIVE):
         return
 
     ui.render_sidebar_shell(
