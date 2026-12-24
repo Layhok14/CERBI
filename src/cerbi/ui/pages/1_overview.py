@@ -1,4 +1,4 @@
-"""Main landing dashboard: national registration activity, enterprise distribution, and FDI."""
+"""Main landing dashboard: national registrations, enterprises, and foreign direct investment."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def _render_kpis(
                 "",
             ),
             (
-                "Total approved FDI value",
+                "Approved foreign direct investment (FDI)",
                 ui.fmt_usd_millions(kpis.get("total_fdi_usd_millions")),
                 "",
             ),
@@ -70,7 +70,7 @@ def _render_registration_trend(df: pd.DataFrame | None, err: str | None) -> None
     if ui.is_empty(df):
         st.info(
             "No business registration records found. "
-            "Run the batch ETL to load DataEF registration data."
+            "Official data will appear here once loaded."
         )
         return
 
@@ -103,6 +103,7 @@ def _render_registration_trend(df: pd.DataFrame | None, err: str | None) -> None
     ui.apply_cerbi_chart_theme(
         fig,
         title=f"New business registrations by year ({period_label})",
+        subtitle="Shows newly registered businesses each year; higher points mean more entries.",
         x_title="Reporting year",
         y_title="New registrations (count)",
         height=420,
@@ -164,35 +165,12 @@ def _render_province_comparison(df: pd.DataFrame | None, err: str | None) -> Non
     ui.apply_cerbi_chart_theme(
         fig,
         title=f"Top 10 provinces by registered enterprises ({year_label})",
+        subtitle="Ranks provinces by total registered enterprises in the latest available year.",
         x_title="Total enterprises (count)",
         y_title="Province",
         height=420,
     )
     ui.render_plotly_chart(fig, key="overview_province_bar")
-
-
-def _render_cdc_ticker(df: pd.DataFrame | None, err: str | None) -> None:
-    st.subheader("Recent activity (live CDC feed)")
-    if err:
-        st.info(err)
-        return
-    if ui.is_empty(df):
-        st.info(
-            "No CDC events recorded yet. "
-            "Client submissions and explorer events will appear here once streamed."
-        )
-        return
-
-    assert isinstance(df, pd.DataFrame)
-    display_cols = [
-        c
-        for c in ["event_ts", "table_name", "op", "province_code", "event_id"]
-        if c in df.columns
-    ]
-    ticker_df = df.loc[:, display_cols].copy() if display_cols else df.copy()
-    if "event_ts" in ticker_df.columns:
-        ticker_df["event_ts"] = pd.to_datetime(ticker_df["event_ts"], errors="coerce")
-    st.dataframe(ticker_df, use_container_width=True, hide_index=True, height=260)
 
 
 def main() -> None:
@@ -215,13 +193,8 @@ def main() -> None:
         queries.get_enterprise_stock_by_province,
     )
     fdi_df, fdi_error = ui.safe_call(
-        "FDI data is unavailable right now",
+        "Foreign direct investment data is unavailable right now",
         queries.get_fdi_projects,
-    )
-    cdc_df, cdc_error = ui.safe_call(
-        "Recent CDC activity is unavailable right now",
-        queries.get_cdc_events_feed,
-        limit=15,
     )
 
     stock_year = _latest_year(stock_df if isinstance(stock_df, pd.DataFrame) else None)
@@ -258,11 +231,9 @@ def main() -> None:
         stock_error,
     )
 
-    _render_cdc_ticker(cdc_df if isinstance(cdc_df, pd.DataFrame) else None, cdc_error)
-
     if fdi_error and ui.is_empty(kpis):
         # Surface silently used FDI load issue only when it matters; avoid clutter.
-        st.caption("Some FDI context could not be loaded.")
+        st.caption("Some foreign direct investment context could not be loaded.")
 
 
 if __name__ == "__main__":

@@ -185,14 +185,17 @@ def render_submission_form(
             sector_col, count_col = st.columns(2)
             with sector_col:
                 isic_section = st.selectbox(
-                    "Sector (ISIC, optional)",
+                    "Sector (International Standard Industrial Classification, optional)",
                     options=[None, *sector_codes],
                     format_func=lambda code: (
                         "Not specified" if code is None else sector_labels.get(code, str(code))
                     ),
                     index=0,
                     key="sub_sector",
-                    help="Optional ISIC Rev. 4 section classifying the main economic activity.",
+                    help=(
+                        "Optional International Standard Industrial Classification (ISIC) "
+                        "Rev. 4 section classifying the main economic activity."
+                    ),
                 )
             with count_col:
                 business_count = st.number_input(
