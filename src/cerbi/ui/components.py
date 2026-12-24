@@ -7,11 +7,13 @@ This module never queries storage; pages pass in data returned by `cerbi.db.quer
 
 from __future__ import annotations
 
+import base64
 import html
 import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -142,7 +144,8 @@ def configure_page(
     """Configure page title and layout once per run (safe in standalone or `main.py` mode)."""
     if st.session_state.get("_cerbi_multipage"):
         return
-    st.set_page_config(page_title=page_title, page_icon=page_icon, layout=layout)
+    resolved_icon = get_page_icon() if page_icon is None else page_icon
+    st.set_page_config(page_title=page_title, page_icon=resolved_icon, layout=layout)
 
 
 # ---------------------------------------------------------------------------
@@ -975,6 +978,44 @@ NavItem = tuple[str, str, str | None]
 NavGroup = tuple[str, tuple[NavItem, ...]]
 
 PAGES_DIR: Final[Path] = Path(__file__).resolve().parent / "pages"
+ASSETS_DIR: Final[Path] = Path(__file__).resolve().parent / "assets"
+
+LOGO_VARIANTS: Final[dict[str, Path]] = {
+    "horizontal": ASSETS_DIR / "cerbi_logo_horizontal_transparent.png",
+    "horizontal_white": ASSETS_DIR / "cerbi_logo_horizontal_white.png",
+    "horizontal_dark": ASSETS_DIR / "cerbi_logo_horizontal_dark_transparent.png",
+    "stacked": ASSETS_DIR / "cerbi_logo_stacked_transparent.png",
+    "icon": ASSETS_DIR / "cerbi_icon_transparent.png",
+    "icon_white": ASSETS_DIR / "cerbi_icon_white.png",
+    "icon_dark": ASSETS_DIR / "cerbi_icon_dark_transparent.png",
+    "mono_navy": ASSETS_DIR / "cerbi_logo_mono_navy_transparent.png",
+    "mono_white": ASSETS_DIR / "cerbi_logo_mono_white_transparent.png",
+    "favicon": ASSETS_DIR / "cerbi_favicon.png",
+}
+
+
+def get_logo_path(variant: str = "horizontal") -> Path:
+    """Return the filesystem path for a named CERBI logo variant."""
+    if variant not in LOGO_VARIANTS:
+        valid = ", ".join(sorted(LOGO_VARIANTS))
+        raise KeyError(f"Unknown CERBI logo variant {variant!r}; expected one of: {valid}")
+    return LOGO_VARIANTS[variant]
+
+
+def get_page_icon() -> str | None:
+    """Return the CERBI favicon path for `st.set_page_config(page_icon=...)`."""
+    path = LOGO_VARIANTS["favicon"]
+    return str(path) if path.is_file() else None
+
+
+@lru_cache(maxsize=16)
+def load_logo_data_uri(variant: str = "icon") -> str | None:
+    """Return a cached `data:image/png;base64,...` URI for inline HTML brand rendering."""
+    path = get_logo_path(variant)
+    if not path.is_file():
+        return None
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
 
 
 @dataclass(frozen=True)
@@ -1151,6 +1192,14 @@ _SHELL_CSS = f"""
   border-bottom: 1px solid {COLORS["border"]};
 }}
 .cerbi-brand-mark {{
+  width: 40px; height: 40px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}}
+.cerbi-brand-mark img {{
+  width: 100%; height: 100%; object-fit: contain; display: block;
+}}
+.cerbi-brand-mark-fallback {{
   width: 34px; height: 34px; border-radius: 6px; background: {COLORS["primary"]};
   color: #FFFFFF; display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
@@ -1318,9 +1367,22 @@ def render_sidebar_shell(
     else:
         footer_html = PUBLIC_FOOTER
 
+    logo_uri = load_logo_data_uri("icon")
+    if logo_uri:
+        brand_mark_html = (
+            '<div class="cerbi-brand-mark">'
+            f'<img src="{logo_uri}" alt="CERBI logo" width="40" height="40" />'
+            "</div>"
+        )
+    else:
+        brand_mark_html = (
+            '<div class="cerbi-brand-mark-fallback">'
+            '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
+        )
+
     st.sidebar.markdown(
-        _SHELL_CSS + '<div class="cerbi-brand"><div class="cerbi-brand-mark">'
-        '<span class="cerbi-icon" aria-hidden="true">bar_chart</span></div>'
+        _SHELL_CSS
+        + f'<div class="cerbi-brand">{brand_mark_html}'
         '<div><div class="cerbi-brand-name">CERBI</div>'
         f'<div class="cerbi-brand-sub">{html.escape(brand_sub)}</div></div></div>',
         unsafe_allow_html=True,
