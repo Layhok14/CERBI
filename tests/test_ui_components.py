@@ -218,10 +218,20 @@ def test_option_builders_handle_empty_dataframes(empty_df: pd.DataFrame) -> None
 
 
 def test_logo_variants_exist_and_transparent_variants_have_alpha() -> None:
+    import xml.etree.ElementTree as ET
+
     from PIL import Image
 
     for name, path in ui.LOGO_VARIANTS.items():
         assert path.is_file(), f"Missing logo variant: {name} ({path})"
+        if path.suffix.lower() == ".svg":
+            raw = path.read_text(encoding="utf-8")
+            assert "—" not in raw
+            root = ET.fromstring(raw)
+            assert root.tag.endswith("svg")
+            paths = [el for el in root.iter() if el.tag.endswith("path")]
+            assert len(paths) >= 1, f"SVG {name} must contain vector <path> elements"
+            continue
         with Image.open(path) as img:
             assert img.width > 0 and img.height > 0
             if not name.endswith("_white"):
@@ -232,6 +242,8 @@ def test_logo_variants_exist_and_transparent_variants_have_alpha() -> None:
     assert ui.get_page_icon() == str(ui.LOGO_VARIANTS["favicon"])
     uri = ui.load_logo_data_uri("icon")
     assert uri is not None and uri.startswith("data:image/png;base64,")
+    svg_uri = ui.load_logo_data_uri("icon_svg")
+    assert svg_uri is not None and svg_uri.startswith("data:image/svg+xml;base64,")
     with pytest.raises(KeyError):
         ui.get_logo_path("nonexistent")
 

@@ -982,14 +982,20 @@ ASSETS_DIR: Final[Path] = Path(__file__).resolve().parent / "assets"
 
 LOGO_VARIANTS: Final[dict[str, Path]] = {
     "horizontal": ASSETS_DIR / "cerbi_logo_horizontal_transparent.png",
+    "horizontal_svg": ASSETS_DIR / "cerbi_logo_horizontal_transparent.svg",
     "horizontal_white": ASSETS_DIR / "cerbi_logo_horizontal_white.png",
     "horizontal_dark": ASSETS_DIR / "cerbi_logo_horizontal_dark_transparent.png",
+    "horizontal_dark_svg": ASSETS_DIR / "cerbi_logo_horizontal_dark_transparent.svg",
     "stacked": ASSETS_DIR / "cerbi_logo_stacked_transparent.png",
     "icon": ASSETS_DIR / "cerbi_icon_transparent.png",
+    "icon_svg": ASSETS_DIR / "cerbi_icon_transparent.svg",
     "icon_white": ASSETS_DIR / "cerbi_icon_white.png",
     "icon_dark": ASSETS_DIR / "cerbi_icon_dark_transparent.png",
+    "icon_dark_svg": ASSETS_DIR / "cerbi_icon_dark_transparent.svg",
     "mono_navy": ASSETS_DIR / "cerbi_logo_mono_navy_transparent.png",
+    "mono_navy_svg": ASSETS_DIR / "cerbi_logo_mono_navy_transparent.svg",
     "mono_white": ASSETS_DIR / "cerbi_logo_mono_white_transparent.png",
+    "mono_white_svg": ASSETS_DIR / "cerbi_logo_mono_white_transparent.svg",
     "favicon": ASSETS_DIR / "cerbi_favicon.png",
 }
 
@@ -1008,14 +1014,15 @@ def get_page_icon() -> str | None:
     return str(path) if path.is_file() else None
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=24)
 def load_logo_data_uri(variant: str = "icon") -> str | None:
-    """Return a cached `data:image/png;base64,...` URI for inline HTML brand rendering."""
+    """Return a cached `data:image/...;base64,...` URI for inline HTML brand rendering."""
     path = get_logo_path(variant)
     if not path.is_file():
         return None
+    mime = "image/svg+xml" if path.suffix.lower() == ".svg" else "image/png"
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:image/png;base64,{encoded}"
+    return f"data:{mime};base64,{encoded}"
 
 
 @dataclass(frozen=True)
