@@ -91,6 +91,14 @@ def test_main_entrypoint_renders_default_page_without_errors(
         "get_regulations",
         lambda **kwargs: pd.DataFrame(columns=list(queries_module.REGULATION_COLUMNS)),
     )
+
+    # Keep this test offline: every other Overview query fails instantly instead of
+    # trying the test-only ClickHouse address. On Windows each refused connection is
+    # retried and takes about 2 seconds, which pushed this run past the 30s limit.
+    def _no_clickhouse() -> Any:
+        raise ConnectionError("ClickHouse is not available in tests")
+
+    monkeypatch.setattr(queries_module, "get_clickhouse_client", _no_clickhouse)
     at = AppTest.from_file(str(MAIN_FILE), default_timeout=30).run()
 
     assert not at.exception
