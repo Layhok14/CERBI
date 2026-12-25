@@ -236,9 +236,8 @@ uv run --offline streamlit run main.py
 Check:
 
 - Sidebar navigation switches cleanly between **Regulation Explorer** (`/regulation-explorer`) and **Submit Activity** (`/submit-activity`); unbuilt pages stay muted with `Soon`.
-- On **Submit Activity**, submitting without selecting a province shows a validation error without writing to PostgreSQL.
-- Submitting a valid report inserts into PostgreSQL `application.client_submission` (`source_channel = 'web_ui'`), displays the returned `submission_id`, and updates the **Live CDC Propagation** card to **Delivered to ClickHouse** with latency once `cerbi.cdc.consume` flushes the event to `analytics.cdc_events`.
-- The **Recent Live Client Submissions** table lists the new event after clicking **Refresh feed**.
+- On **Submit Activity**, switching **Activity type** updates field labels/visibility (hides business count for **Regulatory Feedback**), and submitting invalid inputs (missing required fields, negative/decimal business count, or PII/URL in notes) shows validation errors without writing to PostgreSQL.
+- Submitting a valid report inserts into PostgreSQL `application.client_submission` (`source_channel = 'web_ui'`), displays the **Submission Status** receipt with the returned `submission_id`, **Download PDF receipt**, and **Refresh status**.
 ## 10. Admin Data Management Page (Live Postgres + ClickHouse)
 
 Requires migrations and seeds (section 3) plus `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in `.env` (generate a hash with `uv run --offline python -m cerbi.ui.auth`). Kafka and Debezium are optional: without them the CDC card shows those stages as **Offline** and the page still works.
