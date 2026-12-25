@@ -1,8 +1,8 @@
-"""Client Activity Submission page: validated OLTP writes with live CDC verification.
+"""Client Activity Submission page: validated OLTP writes with downloadable PDF receipt.
 
 Validates user input with Pydantic (`cerbi.ui.submission`), writes through `cerbi.db.queries`
-into PostgreSQL `application.client_submission`, and tracks live CDC delivery into ClickHouse
-`analytics.cdc_events` (docs/pipeline.md, docs/rules.md, docs/design.md).
+into PostgreSQL `application.client_submission`, and tracks delivery status with a
+downloadable PDF receipt (docs/pipeline.md, docs/rules.md, docs/design.md).
 """
 
 from __future__ import annotations
@@ -16,20 +16,16 @@ import streamlit as st
 from cerbi.db import queries
 from cerbi.ui import components as ui
 from cerbi.ui.submission import (
-    MAX_BUSINESS_COUNT,
     MAX_NOTES_LENGTH,
     SOURCE_CHANNEL_WEB_UI,
+    SUBMISSION_TYPE_SPECS,
     SUBMISSION_TYPES,
-    build_cdc_feed_table,
-    compute_cdc_latency_seconds,
+    build_submission_pdf,
     format_utc_timestamp,
     validate_submission,
 )
 
 CACHE_TTL_SECONDS = 300
-CDC_FEED_LIMIT = 15
-PROVENANCE_SOURCE = "Live Client Submissions (PostgreSQL -> Debezium -> Kafka -> ClickHouse)"
-PROVENANCE_TABLE = "application.client_submission -> analytics.cdc_events"
 DATA_MINIMIZATION_NOTICE = (
     "Data minimization: submit business-level attributes only. Do not include personal names, "
     "phone numbers, email addresses, or national IDs."
@@ -51,15 +47,13 @@ def load_dimension_tables() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     )
 
 
-def load_cdc_snapshot(limit: int = CDC_FEED_LIMIT) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Read live CDC summary counts and recent `client_submission` events from ClickHouse."""
-    summary_df = queries.get_cdc_event_summary()
-    feed_df = queries.get_cdc_events_feed(limit=limit, table_name="client_submission")
-    return summary_df, feed_df
+def load_cdc_summary() -> pd.DataFrame:
+    """Read live summary counts from ClickHouse."""
+    return queries.get_cdc_event_summary()
 
 
 def check_cdc_arrival(submission_id: str, created_at: Any) -> dict[str, Any] | None:
-    """Return the ClickHouse CDC arrival row for `submission_id`, or None if still in flight."""
+    """Return the ClickHouse arrival row for `submission_id`, or None if still processing."""
     parsed = pd.to_datetime(created_at, errors="coerce", utc=True)
     anchor = parsed.to_pydatetime().astimezone(UTC) if not pd.isna(parsed) else datetime.now(UTC)
     since = anchor - timedelta(minutes=5)
@@ -75,7 +69,7 @@ def check_cdc_arrival(submission_id: str, created_at: Any) -> dict[str, Any] | N
 
 
 def extract_cdc_kpis(summary_df: pd.DataFrame) -> tuple[int, int, str]:
-    """Compute `(submission_events, total_events, latest_ingest_str)` from CDC summary rows."""
+    """Compute `(submission_events, total_events, latest_ingest_str)` from summary rows."""
     if summary_df.empty:
         return 0, 0, ui.MISSING_TEXT
     counts = pd.to_numeric(summary_df.get("event_count"), errors="coerce").fillna(0)
@@ -93,6 +87,36 @@ def extract_cdc_kpis(summary_df: pd.DataFrame) -> tuple[int, int, str]:
         else None
     )
     return sub_events, total_events, format_utc_timestamp(latest_ts)
+
+
+def _find_national_province(geo_df: pd.DataFrame) -> tuple[str, str, str] | None:
+    """Return `(province_code, bilingual_label, english_name)` if a national row exists."""
+    if geo_df.empty or "is_national" not in geo_df.columns:
+        return None
+    national_rows = geo_df[pd.to_numeric(geo_df["is_national"], errors="coerce") == 1]
+    if national_rows.empty:
+        return None
+    row = national_rows.iloc[0]
+    code = str(row.get("province_code") or "").strip()
+    if not code:
+        return None
+    en = str(row.get("province_name_en") or "").strip() or "National (All provinces)"
+    kh = str(row.get("province_name_kh") or "").strip()
+    label = f"{en} ({kh})" if kh else en
+    return code, label, en
+
+
+def _build_english_province_map(geo_df: pd.DataFrame) -> dict[str, str]:
+    if geo_df.empty or "province_code" not in geo_df.columns:
+        return {}
+    mapping: dict[str, str] = {}
+    for _, row in geo_df.iterrows():
+        code = str(row.get("province_code") or "").strip()
+        if not code:
+            continue
+        en = str(row.get("province_name_en") or "").strip() or code
+        mapping[code] = en
+    return mapping
 
 
 # ---------------------------------------------------------------------------
@@ -139,39 +163,63 @@ def render_submission_form(
     province_options = ui.build_province_options(geo_df)
     province_labels = dict(province_options)
     province_codes = [code for code, _ in province_options]
+    province_en_map = _build_english_province_map(geo_df)
+
+    national_option = _find_national_province(geo_df)
+    national_code: str | None = None
+    if national_option is not None:
+        national_code, national_label, national_en = national_option
+        province_labels[national_code] = national_label
+        province_en_map[national_code] = national_en
 
     sector_options = ui.build_sector_options(sector_df, taxonomy="ISIC")
     sector_labels = dict(sector_options)
     sector_codes = [code for code, _ in sector_options]
 
-    period_options = ui.build_period_options(period_df)
+    period_options = ui.build_period_options(period_df, descending=True)
 
     with ui.bento_card("submit-form"):
         ui.render_card_header(
             "Activity Report Form",
-            "Required fields marked with *",
+            "Select an activity type first; required fields are marked with *",
         )
 
+        # Keep Activity type outside st.form so changing it updates labels and visible fields live.
+        submission_type = st.selectbox(
+            "Activity type *",
+            options=list(SUBMISSION_TYPES),
+            format_func=lambda key: SUBMISSION_TYPES.get(key, key),
+            index=0,
+            key="sub_type",
+            help="Required. Determines which fields are required for this report.",
+        )
+        spec = SUBMISSION_TYPE_SPECS[submission_type]
+
         with st.form("client_submission_form", clear_on_submit=False):
-            province_code = st.selectbox(
-                "Province *",
-                options=province_codes,
-                format_func=lambda code: province_labels.get(code, code),
-                index=None,
-                placeholder="Select a Cambodian province...",
-                key="sub_province",
-                help="Required. Select a Cambodian province or capital.",
-            )
-            type_col, period_col = st.columns(2)
-            with type_col:
-                submission_type = st.selectbox(
-                    "Activity type *",
-                    options=list(SUBMISSION_TYPES),
-                    format_func=lambda key: SUBMISSION_TYPES.get(key, key),
-                    index=0,
-                    key="sub_type",
-                    help="Required. Category of business update or regulatory feedback.",
-                )
+            province_col, period_col = st.columns(2)
+            with province_col:
+                if submission_type == "regulatory_feedback" and national_code is not None:
+                    fb_provinces = [national_code, *province_codes]
+                    province_code = st.selectbox(
+                        "Province (optional)",
+                        options=fb_provinces,
+                        format_func=lambda code: province_labels.get(code, code),
+                        index=0,
+                        key="sub_province",
+                        help="Optional for regulatory feedback. Defaults to national scope.",
+                    )
+                else:
+                    if st.session_state.get("sub_province") not in province_codes:
+                        st.session_state["sub_province"] = None
+                    province_code = st.selectbox(
+                        "Province *",
+                        options=province_codes,
+                        format_func=lambda code: province_labels.get(code, code),
+                        index=None,
+                        placeholder="Select a Cambodian province...",
+                        key="sub_province",
+                        help="Required. Select a Cambodian province or capital.",
+                    )
             with period_col:
                 reporting_period = st.selectbox(
                     "Reporting period *",
@@ -179,11 +227,47 @@ def render_submission_form(
                     index=0 if period_options else None,
                     placeholder="Select a reporting period...",
                     key="sub_period",
-                    help="Required. Annual (YYYY) or quarterly (YYYY-Q1..Q4) period.",
+                    help="Required. Defaults to the latest available period (YYYY or YYYY-Q1..Q4).",
                 )
 
-            sector_col, count_col = st.columns(2)
-            with sector_col:
+            raw_count: str | None = None
+            if spec.show_count:
+                sector_col, count_col = st.columns(2)
+                with sector_col:
+                    if spec.requires_sector:
+                        if st.session_state.get("sub_sector") not in sector_codes:
+                            st.session_state["sub_sector"] = None
+                        isic_section = st.selectbox(
+                            "Sector (ISIC) *",
+                            options=sector_codes,
+                            format_func=lambda code: sector_labels.get(code, str(code)),
+                            index=None,
+                            placeholder="Select an ISIC sector...",
+                            key="sub_sector",
+                            help="Required ISIC Rev. 4 section classifying the economic activity.",
+                        )
+                    else:
+                        isic_section = st.selectbox(
+                            "Sector (ISIC, optional)",
+                            options=[None, *sector_codes],
+                            format_func=lambda code: (
+                                "Not specified"
+                                if code is None
+                                else sector_labels.get(code, str(code))
+                            ),
+                            index=0,
+                            key="sub_sector",
+                            help="Optional ISIC Rev. 4 section.",
+                        )
+                with count_col:
+                    raw_count = st.text_input(
+                        spec.count_label,
+                        value="",
+                        placeholder=spec.count_placeholder,
+                        key="sub_count",
+                        help=spec.count_help,
+                    )
+            else:
                 isic_section = st.selectbox(
                     "Sector (International Standard Industrial Classification, optional)",
                     options=[None, *sector_codes],
@@ -194,30 +278,19 @@ def render_submission_form(
                     key="sub_sector",
                     help=(
                         "Optional International Standard Industrial Classification (ISIC) "
-                        "Rev. 4 section classifying the main economic activity."
-                    ),
-                )
-            with count_col:
-                business_count = st.number_input(
-                    "Business count (optional)",
-                    min_value=0,
-                    max_value=MAX_BUSINESS_COUNT,
-                    value=None,
-                    step=1,
-                    placeholder="Optional",
-                    key="sub_count",
-                    help=(
-                        "Optional non-negative count of businesses covered by this report. "
-                        "Leave blank rather than entering 0 when unknown."
+                        "Rev. 4 section related to this regulatory feedback."
                     ),
                 )
 
             notes = st.text_area(
-                "Notes (optional)",
+                spec.notes_label,
                 max_chars=MAX_NOTES_LENGTH,
-                placeholder="Activity summary or regulatory feedback (no personal data).",
+                placeholder=spec.notes_placeholder,
+                help=spec.notes_help,
                 key="sub_notes",
             )
+
+            st.caption(DATA_MINIMIZATION_NOTICE)
 
             submitted = st.form_submit_button(
                 "Submit report",
@@ -233,7 +306,7 @@ def render_submission_form(
             "isic_section": isic_section,
             "reporting_period": reporting_period,
             "submission_type": submission_type,
-            "business_count": None if business_count is None else int(business_count),
+            "business_count": raw_count,
             "notes": notes,
             "source_channel": SOURCE_CHANNEL_WEB_UI,
         }
@@ -242,6 +315,7 @@ def render_submission_form(
             provinces=province_codes,
             isic_sections=sector_codes,
             periods=period_options,
+            national_province_code=national_code,
         )
         if errors or model is None:
             st.error(
@@ -261,28 +335,34 @@ def render_submission_form(
             return
 
         submission_id = str(created.get("submission_id") or "")
+        saved_sector = created.get("isic_section", model.isic_section)
         st.session_state["last_submission"] = {
             "submission_id": submission_id,
             "province_code": created.get("province_code", model.province_code),
             "province_label": province_labels.get(model.province_code, model.province_code),
+            "province_name_en": province_en_map.get(model.province_code, model.province_code),
             "reporting_period": created.get("reporting_period", model.reporting_period),
             "submission_type": created.get("submission_type", model.submission_type),
-            "isic_section": created.get("isic_section", model.isic_section),
+            "isic_section": saved_sector,
+            "sector_label": (
+                sector_labels.get(saved_sector, saved_sector) if saved_sector else None
+            ),
             "business_count": created.get("business_count", model.business_count),
+            "notes": created.get("notes", model.notes),
             "created_at": created.get("created_at") or datetime.now(UTC),
         }
         st.success(f"Report saved (ID: `{submission_id or ui.MISSING_TEXT}`).")
 
 
-def render_cdc_tracker() -> None:
+def render_submission_status() -> None:
     last: dict[str, Any] | None = st.session_state.get("last_submission")
     with ui.bento_card("cdc-tracker"):
         ui.render_card_header(
             "Submission Status",
-            "Delivery status",
+            "Receipt and delivery status",
         )
         if not last or not last.get("submission_id"):
-            st.caption("Submit a report to track delivery into ClickHouse.")
+            st.caption("Submit a report to view your receipt and download a PDF copy.")
             return
 
         submission_id = str(last["submission_id"])
@@ -291,113 +371,60 @@ def render_cdc_tracker() -> None:
             str(last.get("submission_type") or ui.MISSING_TEXT),
         )
         province_display = last.get("province_label") or last.get("province_code")
-        st.markdown(
-            f"**Submission ID:** `{ui.escape_markdown(submission_id)}`  \n"
-            f"**Province:** {ui.escape_markdown(province_display)} | "
-            f"**Period:** {ui.escape_markdown(last.get('reporting_period'))}  \n"
-            f"**Type:** {ui.escape_markdown(type_label)} | "
-            f"**Committed:** {format_utc_timestamp(last.get('created_at'))}"
-        )
+        sector_display = last.get("sector_label") or last.get("isic_section") or "Not specified"
+        summary_lines = [
+            f"**Submission ID:** `{ui.escape_markdown(submission_id)}`",
+            (
+                f"**Province:** {ui.escape_markdown(province_display)} | "
+                f"**Period:** {ui.escape_markdown(last.get('reporting_period'))}"
+            ),
+            (
+                f"**Type:** {ui.escape_markdown(type_label)} | "
+                f"**Sector:** {ui.escape_markdown(sector_display)}"
+            ),
+        ]
+        if last.get("business_count") is not None:
+            summary_lines.append(
+                f"**Business count:** {ui.format_number(last.get('business_count'))} | "
+                f"**Committed:** {format_utc_timestamp(last.get('created_at'))}"
+            )
+        else:
+            summary_lines.append(f"**Committed:** {format_utc_timestamp(last.get('created_at'))}")
+        st.markdown("  \n".join(summary_lines))
 
         try:
             arrival = check_cdc_arrival(submission_id, last.get("created_at"))
         except Exception:
             ui.render_db_error_banner(
-                "ClickHouse",
-                context="Saved to PostgreSQL, but ClickHouse CDC verification is unavailable.",
-                action="Check ClickHouse and click Refresh CDC status.",
+                "status service",
+                context="Your report was saved, but status verification is currently unavailable.",
+                action="Click Refresh status in a moment.",
             )
-            arrival = None
         else:
-            if arrival is not None:
-                latency = compute_cdc_latency_seconds(
-                    last.get("created_at"), arrival.get("first_ingested_at")
-                )
-                ui.render_status_badge("Delivered to ClickHouse", "success")
-                latency_text = f" ({latency:.2f}s end-to-end)" if latency is not None else ""
-                st.caption(
-                    f"Ingested in analytics.cdc_events at "
-                    f"{format_utc_timestamp(arrival.get('first_ingested_at'))}{latency_text}."
-                )
-            else:
-                ui.render_status_badge("Pending CDC delivery", "warning")
-                st.caption(
-                    "Waiting for Debezium, Kafka, and `cerbi.cdc.consume` to flush this event "
-                    "into ClickHouse. Click Refresh CDC status in a moment."
-                )
+            if arrival is None:
+                ui.render_status_badge("Pending delivery", "warning")
+                st.caption("Your report is being processed. Click Refresh status in a moment.")
 
-        st.button(
-            "Refresh CDC status",
-            key="sub_refresh_cdc",
-            type="secondary",
-            help="Re-query ClickHouse analytics.cdc_events for this submission ID.",
-        )
-
-
-def render_recent_cdc_feed(
-    feed_df: pd.DataFrame | None,
-    province_labels: dict[str, str],
-) -> None:
-    table_df = (
-        build_cdc_feed_table(feed_df, province_labels=province_labels)
-        if feed_df is not None and not feed_df.empty
-        else pd.DataFrame()
-    )
-    with ui.bento_card("cdc-feed"):
-        head_col, refresh_col, dl_col = st.columns([7, 2.5, 2.5], vertical_alignment="center")
-        with head_col:
-            ui.render_card_header(
-                "Recent Submissions",
-                f"Latest {CDC_FEED_LIMIT} submitted activity reports",
-            )
-        with refresh_col:
-            if st.button(
-                "Refresh",
-                key="sub_refresh_feed",
-                type="secondary",
-                width="stretch",
-                help="Reload recent activity submissions.",
-            ):
-                ui.notify_action(
-                    f"Recent submissions refreshed at {datetime.now(UTC).strftime('%H:%M:%S UTC')}."
-                )
+        pdf_bytes = build_submission_pdf(last)
+        pdf_filename = f"cerbi_submission_{submission_id[:8] or 'receipt'}.pdf"
+        dl_col, refresh_col = st.columns([2.5, 2.5])
         with dl_col:
             st.download_button(
-                "Download CSV",
-                data=table_df.to_csv(index=False).encode("utf-8"),
-                file_name="cerbi_recent_submissions.csv",
-                mime="text/csv",
+                "Download PDF receipt",
+                data=pdf_bytes,
+                file_name=pdf_filename,
+                mime="application/pdf",
+                type="primary",
                 width="stretch",
-                disabled=table_df.empty,
-                key="sub_download_feed",
+                key="sub_download_pdf",
             )
-        if feed_df is None:
-            ui.render_db_error_banner(
-                "data service",
-                context="Recent submissions are unavailable right now.",
-                action="Try again in a moment by clicking Refresh.",
-            )
-        elif feed_df.empty:
-            ui.render_empty_state(
-                "No business activity reports have been submitted yet."
-            )
-        else:
-            st.dataframe(
-                table_df,
+        with refresh_col:
+            st.button(
+                "Refresh status",
+                key="sub_refresh_cdc",
+                type="secondary",
                 width="stretch",
-                hide_index=True,
-                column_config={
-                    "Event Time (UTC)": st.column_config.TextColumn(width="medium"),
-                    "Op": st.column_config.TextColumn(width="small"),
-                    "Province": st.column_config.TextColumn(width="medium"),
-                    "Period": st.column_config.TextColumn(width="small"),
-                    "Activity Type": st.column_config.TextColumn(width="medium"),
-                    "Sector": st.column_config.TextColumn(width="small"),
-                    "Businesses": st.column_config.TextColumn(width="small"),
-                    "Channel": st.column_config.TextColumn(width="small"),
-                    "Ingested (UTC)": st.column_config.TextColumn(width="medium"),
-                    "Event ID": st.column_config.TextColumn(width="medium"),
-                },
+                help="Re-check the current status of this submission.",
             )
 
 
@@ -432,20 +459,15 @@ def main() -> None:
         return
 
     cdc_summary: pd.DataFrame | None
-    cdc_feed: pd.DataFrame | None
     try:
-        cdc_summary, cdc_feed = load_cdc_snapshot()
+        cdc_summary = load_cdc_summary()
     except Exception:
-        cdc_summary, cdc_feed = None, None
+        cdc_summary = None
 
     render_kpi_overview(cdc_summary)
-    province_labels = dict(ui.build_province_options(geo_df))
-
     render_submission_form(geo_df, sector_df, period_df)
     if st.session_state.get("last_submission"):
-        render_cdc_tracker()
-
-    render_recent_cdc_feed(cdc_feed, province_labels)
+        render_submission_status()
 
 
 main()

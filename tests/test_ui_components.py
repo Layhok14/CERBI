@@ -215,3 +215,48 @@ def test_option_builders_handle_empty_dataframes(empty_df: pd.DataFrame) -> None
     assert ui.build_province_options(empty_df) == []
     assert ui.build_sector_options(empty_df) == []
     assert ui.build_period_options(empty_df) == []
+
+
+def test_logo_variants_exist_and_transparent_variants_have_alpha() -> None:
+    import xml.etree.ElementTree as ET
+
+    from PIL import Image
+
+    for name, path in ui.LOGO_VARIANTS.items():
+        assert path.is_file(), f"Missing logo variant: {name} ({path})"
+        if path.suffix.lower() == ".svg":
+            raw = path.read_text(encoding="utf-8")
+            assert "—" not in raw
+            root = ET.fromstring(raw)
+            assert root.tag.endswith("svg")
+            paths = [el for el in root.iter() if el.tag.endswith("path")]
+            assert len(paths) >= 1, f"SVG {name} must contain vector <path> elements"
+            continue
+        with Image.open(path) as img:
+            assert img.width > 0 and img.height > 0
+            if not name.endswith("_white"):
+                assert img.mode == "RGBA", f"Expected transparent RGBA for {name}"
+                alpha_min, alpha_max = img.getchannel("A").getextrema()
+                assert alpha_min == 0 and alpha_max == 255
+
+    assert ui.get_page_icon() == str(ui.LOGO_VARIANTS["favicon"])
+    uri = ui.load_logo_data_uri("icon")
+    assert uri is not None and uri.startswith("data:image/png;base64,")
+    svg_uri = ui.load_logo_data_uri("icon_svg")
+    assert svg_uri is not None and svg_uri.startswith("data:image/svg+xml;base64,")
+    with pytest.raises(KeyError):
+        ui.get_logo_path("nonexistent")
+
+
+def test_sidebar_shell_renders_transparent_logo_instead_of_placeholder() -> None:
+    def _app() -> None:
+        from cerbi.ui import components as c
+
+        c.render_sidebar_shell(active="Overview")
+
+    at = AppTest.from_function(_app, default_timeout=30).run()
+    assert not at.exception
+    sidebar = "\n".join(m.value for m in at.sidebar.markdown)
+    assert "data:image/png;base64," in sidebar
+    assert 'alt="CERBI logo"' in sidebar
+    assert ">bar_chart<" not in sidebar

@@ -190,7 +190,7 @@ def _render_province_comparison(df: pd.DataFrame | None, err: str | None) -> Non
 
 def main() -> None:
     """Render the main landing overview dashboard."""
-    ui.configure_page(PAGE_TITLE, page_icon=":bar_chart:", layout="wide")
+    ui.configure_page(PAGE_TITLE, layout="wide")
     ui.inject_bento_styles()
     ui.render_sidebar_shell(active="Overview")
 

@@ -39,7 +39,7 @@ def build_navigation_pages(
 
 
 def main() -> None:
-    st.set_page_config(page_title=APP_TITLE, layout="wide")
+    st.set_page_config(page_title=APP_TITLE, page_icon=ui.get_page_icon(), layout="wide")
     st.session_state["_cerbi_multipage"] = True
 
     pages = build_navigation_pages()
