@@ -1,4 +1,4 @@
-"""Business & Sector Explorer: provincial enterprise counts, NSSF sectors, and FDI."""
+"""Business & Sector Explorer: provincial counts, NSSF sectors, and foreign investment."""
 
 from __future__ import annotations
 
@@ -30,8 +30,49 @@ def _option_label(code: str, name: Any) -> str:
     return code
 
 
+def _coverage_label(years: set[int], period_keys: set[str] | None = None) -> str:
+    """Format the reporting periods covered by one official dataset."""
+    if period_keys:
+        labels: list[str] = []
+        for key in sorted(period_keys):
+            if "-Q" in key:
+                year, quarter = key.split("-Q", 1)
+                labels.append(f"Q{quarter} {year}")
+            else:
+                labels.append(key)
+        return ", ".join(labels)
+    if len(years) == 1:
+        return str(next(iter(years)))
+    if years:
+        return f"{min(years)}-{max(years)}"
+    return ""
+
+
+def _sector_option_label(code: str, name: Any, taxonomy: str, coverage: str) -> str:
+    name_text = "" if name is None or (isinstance(name, float) and pd.isna(name)) else str(name)
+    name_text = name_text.strip()
+    if not name_text or name_text.lower() == "nan" or name_text == code:
+        name_text = code
+    source = (
+        "National Social Security Fund"
+        if taxonomy.upper() == "NSSF"
+        else "Foreign Direct Investment"
+    )
+    return f"{name_text} - {source} ({coverage})" if coverage else f"{name_text} - {source}"
+
+
+def _no_match_message(label: str, years: set[int], year: int | None) -> str:
+    if year is not None and years and year not in years:
+        return (
+            f"No {label} figures for {year}. "
+            f"Official data is published for {_coverage_label(years)} only. "
+            "Choose All years to see this chart."
+        )
+    return f"No {label} records match the selected filters."
+
+
 def _load_filter_bounds() -> dict[str, Any]:
-    """Load filter options from conformed fact data (graceful on failure)."""
+    """Load filter options and per-dataset coverage from conformed fact data."""
     province_df, _ = ui.safe_call(
         "Province filter options are unavailable right now",
         queries.get_enterprise_stock_by_province,
@@ -41,18 +82,23 @@ def _load_filter_bounds() -> dict[str, Any]:
         queries.get_sector_enterprises,
     )
     fdi_df, _ = ui.safe_call(
-        "FDI filter options are unavailable right now",
+        "Foreign direct investment filter options are unavailable right now",
         queries.get_fdi_projects,
     )
 
     years: set[int] = set()
+    province_years: set[int] = set()
+    sector_years: set[int] = set()
+    fdi_years: set[int] = set()
+    fdi_period_keys: set[str] = set()
     provinces: dict[str, str] = {}
-    sectors: dict[str, str] = {}
+    sector_names: dict[str, tuple[str, str]] = {}
 
     if isinstance(province_df, pd.DataFrame) and not province_df.empty:
         if "year" in province_df.columns:
             for year in _as_int_series(province_df["year"]).dropna().astype(int).tolist():
                 years.add(year)
+                province_years.add(year)
         if "province_code" in province_df.columns:
             prov_cols = ["province_code", "province_name_en"]
             for _, row in province_df[prov_cols].drop_duplicates().iterrows():
@@ -60,21 +106,40 @@ def _load_filter_bounds() -> dict[str, Any]:
                 if code:
                     provinces[code] = _option_label(code, row.get("province_name_en"))
 
-    for df in (sector_df, fdi_df):
+    for df, taxonomy in ((sector_df, "NSSF"), (fdi_df, "FDI")):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
+        dataset_years = sector_years if taxonomy == "NSSF" else fdi_years
         if "year" in df.columns:
             for year in _as_int_series(df["year"]).dropna().astype(int).tolist():
                 years.add(year)
+                dataset_years.add(year)
+        if taxonomy == "FDI" and "period_key" in df.columns:
+            fdi_period_keys.update(
+                str(v).strip() for v in df["period_key"].dropna() if str(v).strip()
+            )
         if "sector_code" in df.columns:
             name_col = "sector_name_en" if "sector_name_en" in df.columns else "sector_code"
             for _, row in df[["sector_code", name_col]].drop_duplicates().iterrows():
                 code = str(row.get("sector_code") or "").strip()
                 if code:
-                    sectors[code] = _option_label(code, row.get(name_col))
+                    sector_names[code] = (str(row.get(name_col) or ""), taxonomy)
+
+    sector_coverage = {
+        "NSSF": _coverage_label(sector_years),
+        "FDI": _coverage_label(fdi_years, fdi_period_keys),
+    }
+    sectors = {
+        code: _sector_option_label(code, name, taxonomy, sector_coverage.get(taxonomy, ""))
+        for code, (name, taxonomy) in sector_names.items()
+    }
 
     return {
         "years": sorted(years, reverse=True),
+        "province_years": sorted(province_years),
+        "sector_years": sorted(sector_years),
+        "fdi_years": sorted(fdi_years),
+        "fdi_period_keys": sorted(fdi_period_keys),
         "provinces": dict(sorted(provinces.items(), key=lambda item: item[1])),
         "sectors": dict(sorted(sectors.items(), key=lambda item: item[1])),
     }
@@ -154,14 +219,13 @@ def _render_filters() -> dict[str, Any]:
         ),
         disabled=not provinces,
         help=(
-            "Applies to provincial enterprise stock. "
-            "Disabled when no province data is available."
+            "Applies to provincial enterprise stock. Disabled when no province data is available."
         ),
     )
 
     sector_options = ["All sectors"] + list(sectors.keys())
     selected_sector = c3.selectbox(
-        "Sector (ISIC / NSSF)",
+        "Sector",
         options=sector_options,
         index=0,
         format_func=lambda code: (
@@ -169,9 +233,16 @@ def _render_filters() -> dict[str, Any]:
         ),
         disabled=not sectors,
         help=(
-            "Applies to sector enterprise and FDI views. "
-            "Disabled when no sector data is available."
+            "Sector groups come from the International Standard Industrial Classification (ISIC) "
+            "and the National Social Security Fund (NSSF). "
+            "Foreign Direct Investment (FDI) uses its own sector list. "
+            "Each group applies only to its matching chart."
         ),
+    )
+
+    st.caption(
+        "Each official dataset has its own reporting period, "
+        "so selecting a year may leave some charts empty."
     )
 
     year = None if selected_year == "All years" else int(selected_year)
@@ -180,54 +251,23 @@ def _render_filters() -> dict[str, Any]:
 
     _sync_filter_event(year, province_code, sector_code)
 
-    return {"year": year, "province_code": province_code, "sector_code": sector_code}
+    return {
+        "year": year,
+        "province_code": province_code,
+        "sector_code": sector_code,
+        "bounds": bounds,
+    }
 
 
-def _paginate_df(
-    df: pd.DataFrame, *, key: str, download_filename: str | None = None
-) -> pd.DataFrame:
-    total = len(df)
-    c1, c2, c3 = st.columns(3, gap="medium", vertical_alignment="bottom")
-    page_size = c1.selectbox(
-        "Rows per page", options=[10, 25, 50, 100], index=0, key=f"{key}_size"
+def _render_province_view(
+    year: int | None,
+    province_code: str | None,
+    years: list[int] | None = None,
+) -> None:
+    coverage = _coverage_label(set(years or []))
+    st.subheader(
+        f"Enterprise stock by province ({coverage})" if coverage else "Enterprise stock by province"
     )
-    max_page = max(1, (total + int(page_size) - 1) // int(page_size))
-    page = c2.number_input(
-        "Page", min_value=1, max_value=max_page, value=1, step=1, key=f"{key}_page"
-    )
-    if download_filename:
-        with c3:
-            st.download_button(
-                "Download CSV",
-                data=df.to_csv(index=False).encode("utf-8"),
-                file_name=download_filename,
-                mime="text/csv",
-                width="stretch",
-                key=f"{key}_dl",
-            )
-    start = (int(page) - 1) * int(page_size)
-    end = start + int(page_size)
-    st.markdown(
-        f'<div style="font-size:13px;color:{ui.COLORS["text_muted"]};'
-        f'text-align:center;margin:8px 0 12px;">'
-        f"Page {int(page)} / {max_page} ({start + 1}-{min(end, total)} of {total})</div>",
-        unsafe_allow_html=True,
-    )
-    return df.iloc[start:end].copy()
-
-
-def _render_csv_download(df: pd.DataFrame, *, filename: str, label: str) -> None:
-    st.download_button(
-        label=label,
-        data=df.to_csv(index=False).encode("utf-8"),
-        file_name=filename,
-        mime="text/csv",
-        use_container_width=False,
-    )
-
-
-def _render_province_view(year: int | None, province_code: str | None) -> pd.DataFrame:
-    st.subheader("Enterprise stock by province")
     df, err = ui.safe_call(
         "Enterprise stock unavailable",
         queries.get_enterprise_stock_by_province,
@@ -236,17 +276,17 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
     )
     if err:
         st.info(err)
-        return pd.DataFrame()
+        return
     if ui.is_empty(df):
-        st.info("No enterprise stock records match the selected filters.")
-        return pd.DataFrame()
+        st.info(_no_match_message("enterprise stock", set(years or []), year))
+        return
 
     plot_df = df.copy()
     plot_df["total_enterprises"] = _as_int_series(plot_df["total_enterprises"])
     plot_df = plot_df.dropna(subset=["total_enterprises"])
     if plot_df.empty:
-        st.info("Enterprise stock records are present but missing plottable values.")
-        return df
+        st.info("Enterprise stock figures are temporarily unavailable.")
+        return
 
     name_col = "province_name_en" if "province_name_en" in plot_df.columns else "province_code"
     plot_df[name_col] = plot_df[name_col].fillna(plot_df.get("province_code", "Unknown"))
@@ -255,14 +295,9 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
     plot_df = plot_df.sort_values(["year", "total_enterprises"], ascending=[False, False])
 
     chart_df = plot_df
-    period_label = "selected period"
     if "year" in chart_df.columns and chart_df["year"].notna().any():
         latest_year = int(chart_df["year"].dropna().max())
         chart_df = chart_df[chart_df["year"] == latest_year]
-        period_label = str(latest_year)
-        title = f"Registered enterprises by province ({period_label})"
-    else:
-        title = "Registered enterprises by province"
     chart_df = chart_df.sort_values("total_enterprises", ascending=True).tail(15)
 
     max_val = float(chart_df["total_enterprises"].max()) if not chart_df.empty else 0.0
@@ -283,17 +318,23 @@ def _render_province_view(year: int | None, province_code: str | None) -> pd.Dat
     fig.update_xaxes(rangemode="tozero", range=[0, max_val * 1.18] if max_val > 0 else None)
     ui.apply_cerbi_chart_theme(
         fig,
-        title=title,
+        title="Registered enterprises by province",
+        subtitle="Compares the top 15 provinces by total registered enterprises.",
         x_title="Total enterprises (count)",
         y_title="Province",
         height=440,
     )
     ui.render_plotly_chart(fig, key="explorer_province_bar")
-    return df
 
 
-def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
-    st.subheader("NSSF sector breakdown")
+def _render_sector_view(
+    year: int | None,
+    sector_code: str | None,
+    years: list[int] | None = None,
+) -> None:
+    coverage = _coverage_label(set(years or []))
+    header = "National Social Security Fund (NSSF) sector breakdown"
+    st.subheader(f"{header} ({coverage})" if coverage else header)
     df, err = ui.safe_call(
         "Sector enterprises unavailable",
         queries.get_sector_enterprises,
@@ -302,17 +343,17 @@ def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFra
     )
     if err:
         st.info(err)
-        return pd.DataFrame()
+        return
     if ui.is_empty(df):
-        st.info("No sector enterprise records match the selected filters.")
-        return pd.DataFrame()
+        st.info(_no_match_message("sector enterprise", set(years or []), year))
+        return
 
     plot_df = df.copy()
     plot_df["registered_enterprises"] = _as_int_series(plot_df["registered_enterprises"])
     plot_df = plot_df.dropna(subset=["registered_enterprises"])
     if plot_df.empty:
-        st.info("Sector records are present but missing plottable values.")
-        return df
+        st.info("Sector figures are temporarily unavailable.")
+        return
 
     name_col = "sector_name_en" if "sector_name_en" in plot_df.columns else "sector_code"
     plot_df[name_col] = plot_df[name_col].fillna(plot_df.get("sector_code", "Unknown"))
@@ -332,31 +373,38 @@ def _render_sector_view(year: int | None, sector_code: str | None) -> pd.DataFra
     )
     ui.apply_cerbi_chart_theme(
         fig,
-        title="Registered enterprises by NSSF sector",
+        title="Registered enterprises by National Social Security Fund (NSSF) sector",
+        subtitle="Share of registered enterprises in each NSSF sector group.",
         height=440,
     )
     fig.update_layout(
-        margin={"l": 16, "r": 180, "t": 68, "b": 48},
+        margin={"l": 16, "r": 180, "t": 116, "b": 48},
         legend={"orientation": "v", "x": 1.02, "y": 0.5, "xanchor": "left", "yanchor": "middle"},
     )
     ui.render_plotly_chart(fig, key="explorer_sector_pie")
-    return df
 
 
-def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
-    st.subheader("Approved FDI projects")
+def _render_fdi_view(
+    year: int | None,
+    sector_code: str | None,
+    years: list[int] | None = None,
+    period_keys: list[str] | None = None,
+) -> None:
+    coverage = _coverage_label(set(years or []), set(period_keys or []))
+    header = "Approved Foreign Direct Investment (FDI)"
+    st.subheader(f"{header} ({coverage})" if coverage else header)
     df, err = ui.safe_call(
-        "FDI projects unavailable",
+        "Foreign direct investment projects unavailable",
         queries.get_fdi_projects,
         year=year,
         sector_code=sector_code,
     )
     if err:
         st.info(err)
-        return pd.DataFrame()
+        return
     if ui.is_empty(df):
-        st.info("No FDI project records match the selected filters.")
-        return pd.DataFrame()
+        st.info(_no_match_message("Foreign Direct Investment (FDI)", set(years or []), year))
+        return
 
     plot_df = df.copy()
     plot_df["approved_projects"] = _as_int_series(plot_df["approved_projects"])
@@ -372,18 +420,20 @@ def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
     if plot_df["approved_projects"].notna().any():
         y_col = "approved_projects"
         y_label = "Approved projects (count)"
-        title = "Approved FDI projects by sector"
+        title = "Approved Foreign Direct Investment (FDI) projects by sector"
+        subtitle = "Shows how many foreign investment projects were approved in each sector."
         text_template = "%{y:,.0f}"
         hover_template = "%{x}: %{y:,.0f} projects<extra></extra>"
     elif plot_df["investment_usd_millions"].notna().any():
         y_col = "investment_usd_millions"
         y_label = "Investment (USD millions)"
-        title = "Approved FDI value by sector"
+        title = "Approved Foreign Direct Investment (FDI) value by sector"
+        subtitle = "Shows the approved foreign investment value in USD millions for each sector."
         text_template = "$%{y:,.1f}M"
         hover_template = "%{x}: $%{y:,.1f}M<extra></extra>"
     else:
-        st.info("FDI records are present but missing plottable project or investment values.")
-        return df
+        st.info("Foreign Direct Investment figures are temporarily unavailable.")
+        return
 
     plot_df = plot_df.dropna(subset=[y_col]).sort_values(y_col, ascending=False)
     max_val = float(plot_df[y_col].max()) if not plot_df.empty else 0.0
@@ -404,66 +454,12 @@ def _render_fdi_view(year: int | None, sector_code: str | None) -> pd.DataFrame:
     ui.apply_cerbi_chart_theme(
         fig,
         title=title,
+        subtitle=subtitle,
         x_title="Sector",
         y_title=y_label,
         height=440,
     )
     ui.render_plotly_chart(fig, key="explorer_fdi_bar")
-    return df
-
-
-def _render_detail_table(
-    province_df: pd.DataFrame,
-    sector_df: pd.DataFrame,
-    fdi_df: pd.DataFrame,
-) -> None:
-    st.subheader("Detail table")
-    frames: list[pd.DataFrame] = []
-    if not ui.is_empty(province_df):
-        p = province_df.copy()
-        p.insert(0, "dataset", "enterprise_stock")
-        frames.append(p)
-    if not ui.is_empty(sector_df):
-        s = sector_df.copy()
-        s.insert(0, "dataset", "sector_enterprises")
-        frames.append(s)
-    if not ui.is_empty(fdi_df):
-        f = fdi_df.copy()
-        f.insert(0, "dataset", "fdi_projects")
-        frames.append(f)
-
-    if not frames:
-        st.info("No records available for the selected filters.")
-        return
-
-    combined = pd.concat(frames, ignore_index=True, sort=False)
-    preferred = [
-        "dataset",
-        "year",
-        "period_key",
-        "province_code",
-        "province_name_en",
-        "sector_code",
-        "sector_name_en",
-        "total_enterprises",
-        "registered_enterprises",
-        "approved_projects",
-        "investment_usd_millions",
-        "unit",
-        "status_flag",
-        "source_dataset",
-    ]
-    ordered = [c for c in preferred if c in combined.columns] + [
-        c for c in combined.columns if c not in preferred
-    ]
-    combined = combined.loc[:, ordered]
-
-    page_df = _paginate_df(
-        combined,
-        key="business_explorer_table",
-        download_filename="cerbi_business_explorer_filtered.csv",
-    )
-    st.dataframe(page_df, use_container_width=True, hide_index=True)
 
 
 def main() -> None:
@@ -477,12 +473,11 @@ def main() -> None:
     year = filters["year"]
     province_code = filters["province_code"]
     sector_code = filters["sector_code"]
+    bounds = filters["bounds"]
 
-    province_df = _render_province_view(year, province_code)
-    sector_df = _render_sector_view(year, sector_code)
-
-    fdi_df = _render_fdi_view(year, sector_code)
-    _render_detail_table(province_df, sector_df, fdi_df)
+    _render_province_view(year, province_code, bounds["province_years"])
+    _render_sector_view(year, sector_code, bounds["sector_years"])
+    _render_fdi_view(year, sector_code, bounds["fdi_years"], bounds["fdi_period_keys"])
 
 
 if __name__ == "__main__":

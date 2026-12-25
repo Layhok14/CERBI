@@ -269,14 +269,17 @@ def render_submission_form(
                     )
             else:
                 isic_section = st.selectbox(
-                    "Sector (ISIC, optional)",
+                    "Sector (International Standard Industrial Classification, optional)",
                     options=[None, *sector_codes],
                     format_func=lambda code: (
                         "Not specified" if code is None else sector_labels.get(code, str(code))
                     ),
                     index=0,
                     key="sub_sector",
-                    help="Optional ISIC Rev. 4 section related to this regulatory feedback.",
+                    help=(
+                        "Optional International Standard Industrial Classification (ISIC) "
+                        "Rev. 4 section related to this regulatory feedback."
+                    ),
                 )
 
             notes = st.text_area(

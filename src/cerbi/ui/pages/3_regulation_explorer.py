@@ -268,6 +268,7 @@ def build_timeline_figure(df: pd.DataFrame, updated_at: str) -> tuple[go.Figure,
     ui.apply_cerbi_chart_theme(
         fig,
         title="Regulatory Timeline",
+        subtitle="Plots issued regulations by effective date for historical context only.",
         x_title="Date",
         height=timeline_height(len(labels)),
     )
@@ -298,9 +299,10 @@ def build_topic_figure(df: pd.DataFrame) -> go.Figure:
     ui.apply_cerbi_chart_theme(
         fig,
         title="Regulations by topic",
+        subtitle="Counts matching regulations in each recorded topic tag.",
         height=max(200, 44 * len(counts) + 84),
     )
-    fig.update_layout(margin={"l": 8, "r": 28, "t": 68, "b": 8}, showlegend=False)
+    fig.update_layout(margin={"l": 8, "r": 28, "t": 116, "b": 8}, showlegend=False)
     fig.update_xaxes(
         visible=False, range=[0, max(int(counts.max()) if len(counts) else 1, 1) * 1.25]
     )
